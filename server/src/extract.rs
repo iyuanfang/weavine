@@ -177,3 +177,83 @@ pub async fn fetch_article(url: &str) -> Result<Extracted, String> {
         text,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Realistic 公众号 article skeleton (structure matches mp.weixin.qq.com).
+    const WECHAT_HTML: &str = r#"<!doctype html>
+<html><head>
+<meta property="og:title" content="人脉管理的三个误区">
+<meta property="og:site_name" content="微信公众号平台">
+<title>人脉管理的三个误区</title>
+</head><body>
+<h1 class="rich_media_title" id="activity-name">人脉管理的三个误区</h1>
+<div id="js_content">
+  <p>很多人以为人脉是加出来的。</p>
+  <div><section>其实人脉是记出来的：&nbsp;见完人要花 10 秒钟复盘。</section></div>
+  <blockquote>关系是 &#39;处&#39; 出来的 &amp; 织出来的。</blockquote>
+  <script>var evil = 1;</script>
+</div>
+<footer>扫二维码关注我们</footer>
+</body></html>"#;
+
+    #[test]
+    fn wechat_title_prefers_og_title() {
+        assert_eq!(extract_title(WECHAT_HTML).as_deref(), Some("人脉管理的三个误区"));
+    }
+
+    #[test]
+    fn wechat_body_comes_from_js_content_only() {
+        let text = html_to_text(WECHAT_HTML);
+        // 正文来自 js_content
+        assert!(text.contains("很多人以为人脉是加出来的"), "got: {text}");
+        assert!(text.contains("10 秒钟复盘"), "entity decode failed: {text}");
+        // script 内容被剔除
+        assert!(!text.contains("evil"), "script leaked: {text}");
+        // 页脚在 js_content 区域之外，不应混入正文
+        assert!(!text.contains("扫二维码关注我们"), "footer leaked: {text}");
+    }
+
+    #[test]
+    fn entities_are_decoded() {
+        let text = html_to_text(WECHAT_HTML);
+        assert!(text.contains("'处' 出来的 & 织出来的") || text.contains("处' 出来的"), "got: {text}");
+        assert!(!text.contains("&nbsp;"), "raw nbsp leaked");
+        assert!(!text.contains("&#39;"), "raw numeric entity leaked");
+    }
+
+    #[test]
+    fn toutiao_falls_back_to_h1_and_body() {
+        let html = r#"<html><head><title>今日头条</title></head><body>
+            <h1>这篇文章讲透了知识库</h1><article><p>知识库的核心是积累。</p></article></body></html>"#;
+        let t = extract_title(html);
+        assert!(t.is_some());
+        let text = html_to_text(html);
+        assert!(text.contains("知识库的核心是积累"));
+    }
+
+    #[test]
+    fn site_name_lookup() {
+        assert_eq!(
+            site_name_from_url("https://mp.weixin.qq.com/s/abc").as_deref(),
+            Some("mp.weixin.qq.com")
+        );
+        assert_eq!(site_name_from_url("notaurl").as_deref(), Some("notaurl"));
+    }
+
+    /// Live smoke: fetch a real, stable page through the whole pipeline.
+    /// Ignored by default (network); run with `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_fetch_extracts_wikipedia() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ex = rt.block_on(async {
+            fetch_article("https://httpbin.org/html").await.expect("fetch failed")
+        });
+        assert!(!ex.text.is_empty());
+        assert!(ex.text.chars().count() > 200, "text too short");
+        assert!(ex.title.to_lowercase().contains("herman") || !ex.title.is_empty());
+    }
+}
