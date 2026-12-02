@@ -33,13 +33,16 @@ CREATE TABLE "Contact" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "user_id" TEXT NOT NULL,
     "nickname" TEXT NOT NULL,
-    "name" TEXT, "company" TEXT, "title" TEXT, "city" TEXT,
-    "email" TEXT, "phone" TEXT, "wechat" TEXT, "notes" TEXT,
+    "name" TEXT, "company" TEXT, "title" TEXT, "address" TEXT,
+    "email" TEXT, "phone" TEXT, "wechat" TEXT,
     "importance" TEXT NOT NULL DEFAULT 'normal',
-    "reminder_enabled" INTEGER NOT NULL DEFAULT 1,
-    "reminder_interval_days" INTEGER, "last_contacted_at" DATETIME,
+    "last_interaction_at" DATETIME,
+    "keep_in_touch_cadence_days" INTEGER,
     "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" DATETIME NOT NULL,
+    "deleted_at" TEXT,
+    "avatar_storage_key" TEXT, "avatar_mime" TEXT,
+    "avatar_width" INTEGER, "avatar_height" INTEGER, "avatar_alt_text" TEXT,
     FOREIGN KEY ("user_id") REFERENCES "User" ("id") ON DELETE CASCADE
 );
 
@@ -151,3 +154,52 @@ CREATE TABLE "PushSubscription" (
     "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY ("user_id") REFERENCES "User" ("id") ON DELETE CASCADE
 );
+
+-- ── LWW sync era columns (mirrors migration 20260705+ on the real schema).
+-- This fixture is applied via execute_batch; appending ALTERs keeps the
+-- CREATE TABLE blocks above readable while letting integration tests use the
+-- columns the production queries now expect.
+ALTER TABLE "Tag" ADD COLUMN "deleted_at" TEXT;
+ALTER TABLE "Tag" ADD COLUMN "server_revision" INTEGER;
+ALTER TABLE "Event" ADD COLUMN "deleted_at" TEXT;
+ALTER TABLE "Event" ADD COLUMN "server_revision" INTEGER;
+ALTER TABLE "Action" ADD COLUMN "deleted_at" TEXT;
+ALTER TABLE "Action" ADD COLUMN "server_revision" INTEGER;
+ALTER TABLE "Interaction" ADD COLUMN "deleted_at" TEXT;
+ALTER TABLE "Interaction" ADD COLUMN "source" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "Interaction" ADD COLUMN "source_ref" TEXT;
+ALTER TABLE "Interaction" ADD COLUMN "server_revision" INTEGER;
+ALTER TABLE "Project" ADD COLUMN "deleted_at" TEXT;
+ALTER TABLE "Project" ADD COLUMN "server_revision" INTEGER;
+ALTER TABLE "Reminder" ADD COLUMN "deleted_at" TEXT;
+
+-- Knowledge (collected links; original text lives as a desktop sidecar file)
+CREATE TABLE "Knowledge" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "user_id" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "url" TEXT NOT NULL,
+    "summary" TEXT NOT NULL DEFAULT '',
+    "tags" TEXT NOT NULL DEFAULT '[]',
+    "source" TEXT NOT NULL DEFAULT 'manual',
+    "site_name" TEXT,
+    "file_path" TEXT,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" DATETIME NOT NULL,
+    "deleted_at" TEXT
+);
+
+-- Note (markdown notes; the md editor + notes list tests need this)
+CREATE TABLE "Note" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "user_id" TEXT NOT NULL,
+    "title" TEXT,
+    "body" TEXT,
+    "imported_from" TEXT,
+    "imported_at" DATETIME,
+    "archived_at" TEXT,
+    "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" DATETIME NOT NULL,
+    "deleted_at" TEXT
+);
+

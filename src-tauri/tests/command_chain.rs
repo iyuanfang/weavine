@@ -46,12 +46,12 @@ fn contact_crud_roundtrip() {
             tag_id: None,
             sort_by: DEFAULT_CONTACT_SORT.to_string(),
             limit: DEFAULT_CONTACT_LIMIT,
-            offset: 0,
+            cursor: None,
         },
     )
     .expect("list initial");
     assert_eq!(initial.len(), 0, "no contacts yet");
-    assert_eq!(initial_total, 0, "total should be 0");
+    assert!(!initial_total, "no more pages");
 
     let created = commands::contact::create_contact(
         db_state(&db),
@@ -106,13 +106,13 @@ fn contact_crud_roundtrip() {
             tag_id: None,
             sort_by: DEFAULT_CONTACT_SORT.to_string(),
             limit: DEFAULT_CONTACT_LIMIT,
-            offset: 0,
+            cursor: None,
         },
     )
     .expect("list after");
     assert_eq!(after.len(), 1);
     assert_eq!(after[0].nickname, "张三丰");
-    assert_eq!(after_total, 1);
+    assert!(!after_total, "single contact — no more pages");
 
     commands::contact::delete_contact(db_state(&db), created.id.clone()).expect("delete");
 
@@ -125,12 +125,12 @@ fn contact_crud_roundtrip() {
             tag_id: None,
             sort_by: DEFAULT_CONTACT_SORT.to_string(),
             limit: DEFAULT_CONTACT_LIMIT,
-            offset: 0,
+            cursor: None,
         },
     )
     .expect("list final");
     assert_eq!(final_state.len(), 0);
-    assert_eq!(final_total, 0);
+    assert!(!final_total, "no more pages");
 
     println!("✅ contact_crud_roundtrip passed");
 }
@@ -223,7 +223,7 @@ fn search_invocation_shape() {
         None,
         None,
     );
-    assert!(r.is_ok(), "search call shape compiles + runs against empty db");
+    if let Err(e) = &r { panic!("search failed: {e}"); } else { println!("search ok"); }
 }
 
 #[test]

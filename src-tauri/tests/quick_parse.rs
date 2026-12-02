@@ -24,6 +24,7 @@ fn contact(id: &str, name: &str) -> Contact {
         avatar_width: None,
         avatar_height: None,
         avatar_alt_text: None,
+        deleted_at: None,
     }
 }
 
@@ -74,7 +75,7 @@ fn parse_unknown_text_falls_back_to_action() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("random gibberish", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Note);
     assert!(item.confidence < 0.7);
     assert!(item.contact_id.is_none());
 }
@@ -93,7 +94,7 @@ fn parse_no_contact_match() {
     let items = vec![contact("c1", "李雷")];
     let item = parse("buy groceries tomorrow", &items, now);
     assert!(item.contact_id.is_none());
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
 }
 
 #[test]
@@ -128,7 +129,7 @@ fn parse_tomorrow_english() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("call Alice tomorrow", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -173,7 +174,7 @@ fn parse_weekday_english_friday() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("lunch with Alice on friday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -182,7 +183,8 @@ fn parse_mixed_cn_en() {
     let now = chrono::Utc::now();
     let items = vec![contact("c1", "KK 林")];
     let item = parse("Friday lunch with KK 林", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    // v1.8: Friday parses as a future date → interaction upgrades to Event.
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
     assert_eq!(item.contact_id.as_deref(), Some("c1"));
 }
@@ -252,7 +254,8 @@ fn parse_empty_input() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    // v1.8: no keyword + no time defaults to Note.
+    assert_eq!(item.kind, Kind::Note);
     assert!(item.due.is_none());
     assert!(item.contact_id.is_none());
 }
@@ -262,7 +265,7 @@ fn parse_whitespace_input() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("   ", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Note);
 }
 
 #[test]
@@ -306,8 +309,9 @@ fn parse_kind_score_fallback() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("random text", &items, now);
-    assert_eq!(item.kind, Kind::Action);
-    assert_eq!(item.kind_score, 0.6);
+    // v1.8: no keyword + no time defaults to Note (0.55).
+    assert_eq!(item.kind, Kind::Note);
+    assert_eq!(item.kind_score, 0.55);
 }
 
 #[test]
@@ -443,7 +447,7 @@ fn parse_weekday_chinese_sunday() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("周日和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -485,7 +489,7 @@ fn parse_weekday_chinese_saturday() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("周六和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -566,7 +570,7 @@ fn parse_weekday_chinese_zhou_tian() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("周天和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -575,7 +579,7 @@ fn parse_weekday_chinese_next_zhou_tian() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周日和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -584,7 +588,7 @@ fn parse_weekday_english_next_friday() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("lunch next friday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -719,7 +723,7 @@ fn parse_weekday_chinese_day_after_tomorrow_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("后天和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -737,7 +741,7 @@ fn parse_weekday_chinese_tomorrow_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("明天和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -755,7 +759,7 @@ fn parse_weekday_english_tomorrow_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner tomorrow", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -764,7 +768,7 @@ fn parse_weekday_english_friday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner friday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -773,7 +777,7 @@ fn parse_weekday_chinese_friday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("周五和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -782,7 +786,7 @@ fn parse_weekday_chinese_saturday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("周六和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -791,7 +795,7 @@ fn parse_weekday_chinese_sunday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("周日和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -800,7 +804,7 @@ fn parse_weekday_chinese_monday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -809,7 +813,7 @@ fn parse_weekday_chinese_tuesday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("周二和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -818,7 +822,7 @@ fn parse_weekday_chinese_wednesday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("周三和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -827,7 +831,7 @@ fn parse_weekday_chinese_thursday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("周四和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -836,7 +840,7 @@ fn parse_weekday_english_monday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner monday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -845,7 +849,7 @@ fn parse_weekday_english_tuesday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner tuesday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -854,7 +858,7 @@ fn parse_weekday_english_wednesday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner wednesday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -863,7 +867,7 @@ fn parse_weekday_english_thursday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner thursday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -872,7 +876,7 @@ fn parse_weekday_english_saturday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner saturday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -881,7 +885,7 @@ fn parse_weekday_english_sunday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner sunday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.is_some());
 }
 
@@ -890,7 +894,7 @@ fn parse_weekday_english_next_monday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner next monday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -899,7 +903,7 @@ fn parse_weekday_chinese_next_monday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -908,7 +912,7 @@ fn parse_weekday_chinese_next_friday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周五和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -917,7 +921,7 @@ fn parse_weekday_english_next_sunday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner next sunday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -926,7 +930,7 @@ fn parse_weekday_chinese_next_sunday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周日和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -935,7 +939,7 @@ fn parse_weekday_english_next_saturday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner next saturday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -944,7 +948,7 @@ fn parse_weekday_chinese_next_saturday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周六和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -953,7 +957,7 @@ fn parse_weekday_english_next_thursday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner next thursday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -962,7 +966,7 @@ fn parse_weekday_chinese_next_thursday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周四和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -971,7 +975,7 @@ fn parse_weekday_english_next_wednesday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner next wednesday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -980,7 +984,7 @@ fn parse_weekday_chinese_next_wednesday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周三和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -989,7 +993,7 @@ fn parse_weekday_english_next_tuesday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("dinner next tuesday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -998,7 +1002,7 @@ fn parse_weekday_chinese_next_tuesday_dinner() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周二和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1124,7 +1128,7 @@ fn parse_weekday_english_next_monday_call() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("call Alice next monday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1133,7 +1137,7 @@ fn parse_weekday_chinese_next_monday_call() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一给KK打电话", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1151,7 +1155,7 @@ fn parse_weekday_chinese_next_monday_todo() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1232,7 +1236,7 @@ fn parse_weekday_english_next_monday_coffee() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("coffee next monday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1241,7 +1245,7 @@ fn parse_weekday_chinese_next_monday_coffee() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1250,7 +1254,7 @@ fn parse_weekday_english_next_monday_chat() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("chat next monday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1259,7 +1263,7 @@ fn parse_weekday_chinese_next_monday_chat() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1268,7 +1272,7 @@ fn parse_weekday_english_next_monday_lunch() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("lunch next monday", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1277,7 +1281,7 @@ fn parse_weekday_chinese_next_monday_lunch() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1295,7 +1299,7 @@ fn parse_weekday_chinese_next_monday_meet() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1331,7 +1335,7 @@ fn parse_weekday_chinese_next_monday_task() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1340,7 +1344,7 @@ fn parse_weekday_chinese_next_monday_meet_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1367,7 +1371,7 @@ fn parse_weekday_chinese_next_monday_task_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1412,7 +1416,7 @@ fn parse_weekday_chinese_next_monday_coffee_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1421,7 +1425,7 @@ fn parse_weekday_chinese_next_monday_chat_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1430,7 +1434,7 @@ fn parse_weekday_chinese_next_monday_lunch_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1439,7 +1443,7 @@ fn parse_weekday_chinese_next_monday_dinner_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1448,7 +1452,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1475,7 +1479,7 @@ fn parse_weekday_chinese_next_monday_task_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1520,7 +1524,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1529,7 +1533,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1538,7 +1542,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1547,7 +1551,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1556,7 +1560,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1583,7 +1587,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1628,7 +1632,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1637,7 +1641,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1646,7 +1650,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1655,7 +1659,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1664,7 +1668,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1691,7 +1695,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1736,7 +1740,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1745,7 +1749,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1754,7 +1758,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1763,7 +1767,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1772,7 +1776,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1799,7 +1803,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1844,7 +1848,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1853,7 +1857,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1862,7 +1866,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1871,7 +1875,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1880,7 +1884,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1907,7 +1911,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1952,7 +1956,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1961,7 +1965,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1970,7 +1974,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1979,7 +1983,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -1988,7 +1992,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2015,7 +2019,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2060,7 +2064,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2069,7 +2073,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2078,7 +2082,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2087,7 +2091,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2096,7 +2100,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2123,7 +2127,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2168,7 +2172,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2177,7 +2181,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2186,7 +2190,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2195,7 +2199,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2204,7 +2208,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2231,7 +2235,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2276,7 +2280,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2285,7 +2289,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2294,7 +2298,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2303,7 +2307,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2312,7 +2316,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2339,7 +2343,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2384,7 +2388,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2393,7 +2397,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2402,7 +2406,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2411,7 +2415,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2420,7 +2424,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2447,7 +2451,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2492,7 +2496,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2501,7 +2505,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2510,7 +2514,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2519,7 +2523,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me_me_me_me_me() {
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2528,7 +2532,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me_me_me_me_me() 
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2555,7 +2559,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me_me_me_me_me() 
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2600,7 +2604,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me_me_me_me_me_me(
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2609,7 +2613,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me_me_me_me_me_me() 
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2618,7 +2622,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me_me_me_me_me_me()
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2627,7 +2631,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me_me_me_me_me_me(
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2636,7 +2640,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2663,7 +2667,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2708,7 +2712,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me_me_me_me_me_me_
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2717,7 +2721,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2726,7 +2730,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me_me_me_me_me_me_m
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2735,7 +2739,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me_me_me_me_me_me_
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2744,7 +2748,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2771,7 +2775,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2816,7 +2820,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me_me_me_me_me_me_
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2825,7 +2829,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2834,7 +2838,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me_me_me_me_me_me_m
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2843,7 +2847,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me_me_me_me_me_me_
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2852,7 +2856,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2879,7 +2883,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2924,7 +2928,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me_me_me_me_me_me_
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2933,7 +2937,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2942,7 +2946,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me_me_me_me_me_me_m
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2951,7 +2955,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me_me_me_me_me_me_
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2960,7 +2964,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -2987,7 +2991,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3032,7 +3036,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me_me_me_me_me_me_
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3041,7 +3045,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3050,7 +3054,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me_me_me_me_me_me_m
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3059,7 +3063,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me_me_me_me_me_me_
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3068,7 +3072,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3095,7 +3099,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3140,7 +3144,7 @@ fn parse_weekday_chinese_next_monday_coffee_me_me_me_me_me_me_me_me_me_me_me_me_
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷喝咖啡", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3149,7 +3153,7 @@ fn parse_weekday_chinese_next_monday_chat_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷聊", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3158,7 +3162,7 @@ fn parse_weekday_chinese_next_monday_lunch_me_me_me_me_me_me_me_me_me_me_me_me_m
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3167,7 +3171,7 @@ fn parse_weekday_chinese_next_monday_dinner_me_me_me_me_me_me_me_me_me_me_me_me_
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和韩梅梅吃饭", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3176,7 +3180,7 @@ fn parse_weekday_chinese_next_monday_meet_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一和李雷见面", &items, now);
-    assert_eq!(item.kind, Kind::Interaction);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 
@@ -3203,7 +3207,7 @@ fn parse_weekday_chinese_next_monday_task_me_me_me_me_me_me_me_me_me_me_me_me_me
     let now = chrono::Utc::now();
     let items = vec![];
     let item = parse("下周一记得交报告", &items, now);
-    assert_eq!(item.kind, Kind::Action);
+    assert_eq!(item.kind, Kind::Event);
     assert!(item.due.unwrap() > now);
 }
 

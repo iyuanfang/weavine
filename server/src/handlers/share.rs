@@ -560,11 +560,6 @@ fn html_response(status: StatusCode, body: String) -> axum::response::Response {
         .into_response()
 }
 
-fn page_headers() -> [(axum::http::header::HeaderName, &'static str); 2] {
-    use axum::http::header;
-    [(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")]
-}
-
 fn not_found_page() -> String {
     r#"<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
