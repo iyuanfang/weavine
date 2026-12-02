@@ -40,7 +40,7 @@ pub fn obj_snake_to_camel(v: &Value) -> Value {
 //      project_contact (-> project, contact)
 pub const ENTITY_KINDS: &[&str] = &[
     // level 0
-    "contact", "tag", "project", "setting", "note",
+    "contact", "tag", "project", "setting", "note", "knowledge",
     // level 1
     "event", "action",
     // level 2
@@ -75,7 +75,7 @@ pub const ENTITY_KINDS: &[&str] = &[
 /// junction row simply stops being selected).
 pub const UPDATED_AT_TABLES: &[&str] = &[
     "contact", "project", "event", "action", "setting", "media", "note",
-    "tag", "interaction", "reminder",
+    "tag", "interaction", "reminder", "knowledge",
 ];
 
 pub const JUNCTION_TABLES: &[&str] = &["contact_tag", "project_contact", "entity_link", "note_entity"];
@@ -95,6 +95,7 @@ pub fn sqlite_table_to_kind(table: &str) -> Option<&'static str> {
         "Media" => Some("media"),
         "EntityLink" => Some("entity_link"),
         "Note" => Some("note"),
+        "Knowledge" => Some("knowledge"),
         "NoteEntity" => Some("note_entity"),
         _ => None,
     }
@@ -118,6 +119,7 @@ pub fn kind_to_sqlite_table(kind: &str) -> Option<&'static str> {
         // so pull deliveries arrive as the plural form.
         "entity_links" => Some("EntityLink"),
         "note" => Some("Note"),
+        "knowledge" => Some("Knowledge"),
         "note_entity" => Some("NoteEntity"),
         _ => None,
     }
@@ -209,6 +211,7 @@ pub fn push_columns(kind: &str) -> &'static [&'static str] {
         "project_contact" => &["user_id","project_id","contact_id","role","added_at"],
         "entity_link" => &["id","user_id","from_type","from_id","to_type","to_id","relation_type","role","label","created_at"],
         "note" => &["id","user_id","title","body","archived_at","created_at","updated_at","deleted_at"],
+        "knowledge" => &["id","user_id","title","url","summary","tags","source","site_name","created_at","updated_at","deleted_at"],
         "note_entity" => &["id","note_id","user_id","entity_type","entity_id","created_at"],
         _ => &[],
     }
@@ -228,6 +231,10 @@ pub fn drop_desktop_only_columns(kind: &str, data: &mut serde_json::Map<String, 
         "note" => {
             data.remove("imported_from");
             data.remove("imported_at");
+        }
+        "knowledge" => {
+            // Absolute local filesystem path — never leaves this device.
+            data.remove("file_path");
         }
         _ => {}
     }
@@ -297,6 +304,16 @@ mod tests {
         assert!(map.get("imported_at").is_none(), "imported_at must not leak to server");
         assert_eq!(map.get("id").unwrap(), "n1", "other fields preserved");
         assert_eq!(map.get("title").unwrap(), "hello");
+    }
+
+    #[test]
+    fn drop_desktop_only_columns_strips_file_path_from_knowledge() {
+        let mut map = serde_json::Map::new();
+        map.insert("file_path".into(), json!("C:\\Users\\foo\\knowledge\\a.md"));
+        map.insert("title".into(), json!("saved article"));
+        drop_desktop_only_columns("knowledge", &mut map);
+        assert!(!map.contains_key("file_path"));
+        assert_eq!(map.get("title").unwrap(), "saved article");
     }
 
     #[test]

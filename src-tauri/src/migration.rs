@@ -246,6 +246,23 @@ CREATE TABLE IF NOT EXISTS "NoteEntity" (
     "created_at" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE("note_id", "entity_type", "entity_id")
 );
+
+-- Local knowledge base. `file_path` is deliberately desktop-only and never
+-- synced (see sync/translate.rs::drop_desktop_only_columns).
+CREATE TABLE IF NOT EXISTS "Knowledge" (
+    "id" TEXT PRIMARY KEY,
+    "user_id" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+    "title" TEXT NOT NULL,
+    "url" TEXT NOT NULL,
+    "summary" TEXT NOT NULL DEFAULT '',
+    "tags" TEXT NOT NULL DEFAULT '[]',
+    "source" TEXT NOT NULL DEFAULT 'manual',
+    "site_name" TEXT,
+    "file_path" TEXT,
+    "created_at" TEXT NOT NULL,
+    "updated_at" TEXT NOT NULL,
+    "deleted_at" TEXT
+);
 "#;
 
 const INDEX_SQL: &str = r#"
@@ -292,6 +309,8 @@ CREATE INDEX IF NOT EXISTS "Contact_user_id_last_interaction_at_idx" ON "Contact
 CREATE INDEX IF NOT EXISTS "Contact_user_id_created_at_idx" ON "Contact"("user_id", "created_at DESC");
 CREATE INDEX IF NOT EXISTS "Contact_user_id_nickname_idx" ON "Contact"("user_id", "nickname COLLATE NOCASE ASC");
 CREATE INDEX IF NOT EXISTS "ix_Note_user_updated" ON "Note"("user_id", "updated_at" DESC);
+CREATE INDEX IF NOT EXISTS "ix_Knowledge_user_updated" ON "Knowledge"("user_id", "updated_at" DESC);
+CREATE INDEX IF NOT EXISTS "ix_Knowledge_user_url" ON "Knowledge"("user_id", "url");
 CREATE INDEX IF NOT EXISTS "ix_NoteEntity_note" ON "NoteEntity"("note_id");
 CREATE INDEX IF NOT EXISTS "ix_NoteEntity_target" ON "NoteEntity"("entity_type", "entity_id");
 CREATE TABLE IF NOT EXISTS "UserAccount" (

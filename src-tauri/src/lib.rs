@@ -86,7 +86,7 @@ fn dirs_data_dir_fallback() -> std::path::PathBuf {
 #[cfg(feature = "tauri")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    use commands::{action, contact, diagnostic, event, install_id as cmd_install_id, interaction, media, note, ocr, project, project_contact, quick, reminder, search, setting, tag, voice};
+    use commands::{action, contact, diagnostic, event, install_id as cmd_install_id, interaction, knowledge, media, note, ocr, project, project_contact, quick, reminder, search, setting, tag, voice};
     use db::Database;
     use std::fs;
     use tauri::Manager;
@@ -459,6 +459,16 @@ pub fn run() {
             note::delete_note,
             note::list_note_backlinks,
             note::list_note_entities,
+            knowledge::list_knowledge,
+            knowledge::get_knowledge,
+            knowledge::create_knowledge,
+            knowledge::update_knowledge,
+            knowledge::delete_knowledge,
+            knowledge::fetch_knowledge,
+            knowledge::download_knowledge,
+            knowledge::read_knowledge_file,
+            knowledge::export_knowledge_md_tree,
+            knowledge::take_knowledge_share,
             commands::graph::entity_graph,
             voice::recognize_voice,
             #[cfg(feature = "voice-local")]

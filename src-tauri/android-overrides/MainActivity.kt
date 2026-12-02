@@ -68,6 +68,7 @@
 // status bar), not fixed here.
 package __PACKAGE__
 
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -75,12 +76,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONObject
+import java.io.File
 
 class MainActivity : TauriActivity() {
   companion object {
     // One line per inset change, so the bridge can be verified on a device with
     // `adb logcat -s WeavineInsets` instead of guesswork.
     private const val TAG = "WeavineInsets"
+    private const val SHARE_TAG = "WeavineShare"
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,5 +108,35 @@ class MainActivity : TauriActivity() {
         .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
         .build()
     }
+    stageShareIntent(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    stageShareIntent(intent)
+  }
+
+  /**
+   * Android share sheet → knowledge base.
+   *
+   * We stage a one-shot JSON file in `filesDir` (the same directory Rust
+   * resolves as `app_data_dir()`) instead of calling into the WebView: a cold
+   * start shares the intent before the web page has loaded, so an
+   * `evaluateJavascript` call at this point would be lost. The JS side calls
+   * `take_knowledge_share` on mount/focus and consumes the file.
+   */
+  private fun stageShareIntent(intent: Intent?) {
+    if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+    val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return
+    val url = text.split(Regex("\\s+")).firstOrNull {
+      it.startsWith("http://") || it.startsWith("https://")
+    } ?: return
+    val title = text.substringBefore(url).trim().take(200).ifEmpty { null }
+    val payload = JSONObject().apply {
+      put("url", url)
+      put("title", title)
+    }
+    File(filesDir, "knowledge_share.json").writeText(payload.toString())
+    Log.i(SHARE_TAG, "staged share: $url")
   }
 }

@@ -448,6 +448,66 @@ export interface NoteBacklink {
   updated_at: string;
 }
 
+// ──────────────────────────────────────────────
+// Local knowledge base
+// ──────────────────────────────────────────────
+
+export interface Knowledge {
+  id: string;
+  user_id: string;
+  title: string;
+  url: string;
+  summary: string;
+  /** JSON-encoded string[] — tag names live on the row, so they sync with it. */
+  tags: string;
+  source: string;
+  site_name: string | null;
+  created_at: string;
+  updated_at: string;
+  /** Desktop-only absolute path; never returned by the HTTP adapter. */
+  file_path?: string | null;
+}
+
+export interface CreateKnowledgeInput {
+  title: string;
+  url: string;
+  summary?: string;
+  tags?: string[];
+  source?: string;
+  site_name?: string | null;
+  text?: string | null;
+}
+
+export interface UpdateKnowledgeInput {
+  title?: string | null;
+  url?: string | null;
+  summary?: string | null;
+  tags?: string[] | null;
+  site_name?: string | null;
+}
+
+export interface ListKnowledgeResult {
+  items: Knowledge[];
+  cursor: string | null;
+  has_more: boolean;
+}
+
+export interface FetchedKnowledge {
+  title: string;
+  summary: string;
+  site_name: string | null;
+  text: string;
+}
+
+export function knowledgeTags(item: Knowledge): string[] {
+  try {
+    const parsed: unknown = JSON.parse(item.tags || '[]');
+    return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export interface MdReadResult {
   content: string;
   encoding: string;
@@ -663,6 +723,23 @@ export interface PRMAdapter {
     delete(user_id: string, id: string): Promise<boolean>;
     listBacklinks(user_id: string, entity_type: string, entity_id: string): Promise<NoteBacklink[]>;
     listEntityLinks(user_id: string, note_id: string): Promise<NoteEntityLink[]>;
+  };
+
+  /** Collected links + downloaded original text. */
+  knowledge: {
+    list(user_id: string, query?: string | null, cursor?: string | null): Promise<ListKnowledgeResult>;
+    get(user_id: string, id: string): Promise<Knowledge | null>;
+    create(user_id: string, input: CreateKnowledgeInput): Promise<Knowledge>;
+    update(user_id: string, id: string, input: UpdateKnowledgeInput): Promise<Knowledge | null>;
+    delete(user_id: string, id: string): Promise<boolean>;
+    /** Tauri-only: fetch + extract a page without saving. */
+    fetch(url: string): Promise<FetchedKnowledge>;
+    /** Tauri-only: re-fetch and write the original text to the local file. */
+    download(user_id: string, id: string): Promise<string | null>;
+    /** Tauri-only: read the saved original text. */
+    readFile(user_id: string, id: string): Promise<string | null>;
+    /** Tauri-only: consume the Android share-sheet handoff (one shot). */
+    takeShare(): Promise<{ url: string; title?: string | null } | null>;
   };
 
   /** Tauri-only: returns the seeded local user (anonymous install). HttpAdapter throws. */

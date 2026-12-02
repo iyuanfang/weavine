@@ -22,6 +22,8 @@ mod business;
 mod email;
 mod handlers;
 mod keep_in_touch_server;
+mod extract;
+mod llm;
 mod rate_limit;
 mod reminder_dispatcher;
 
@@ -118,6 +120,10 @@ async fn main() {
         .route("/api/notes/backlinks", get(handlers::note::list_backlinks))
         .route("/api/notes/:id", get(handlers::note::get).put(handlers::note::update).delete(handlers::note::delete))
         .route("/api/notes/:id/entities", get(handlers::note::list_entity_links))
+        // Local knowledge base (collected links; original text stays on device)
+        .route("/api/knowledge", get(handlers::knowledge::list).post(handlers::knowledge::create))
+        .route("/api/knowledge/extract", post(handlers::knowledge::extract))
+        .route("/api/knowledge/:id", get(handlers::knowledge::get).put(handlers::knowledge::update).delete(handlers::knowledge::delete))
         .route("/api/entities/:entity_type/:entity_id/graph", get(handlers::graph::entity_graph))
         // Sharing (per-item links + anonymous event RSVP; public page at /s/:token)
         .route("/api/share", post(handlers::share::create))

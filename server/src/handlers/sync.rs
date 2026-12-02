@@ -25,11 +25,11 @@ use super::now_str;
 // to travel in.
 const UPDATED_AT_TABLES: &[&str] =
     &["contact", "project", "event", "action", "setting", "media", "note",
-      "tag", "interaction", "reminder"];
+      "tag", "interaction", "reminder", "knowledge"];
 
 const DELETED_AT_TABLES: &[&str] =
     &["contact", "tag", "project", "event", "action", "interaction",
-      "reminder", "setting", "media", "note"];
+      "reminder", "setting", "media", "note", "knowledge"];
 
 /// One entry per synced entity kind — the single source of truth shared by
 /// `push` (kind → table lookup) and `snapshot` (bootstrap pagination).
@@ -57,6 +57,7 @@ const SYNC_TABLES: &[(&str, &str)] = &[
     ("project", "project"),
     ("setting", "setting"),
     ("note", "note"),
+    ("knowledge", "knowledge"),
     // level 1 — → project / contact
     ("event", "event"),
     ("action", "action"),
@@ -118,6 +119,7 @@ const ARCHIVED_AT_TABLES: &[&str] = &["event", "action", "project", "note", "con
 /// means "deleted".
 const TOMBSTONE_KINDS: &[&str] = &[
     "contact", "tag", "project", "event", "action", "interaction", "reminder", "note",
+    "knowledge",
 ];
 
 /// Guard for column names interpolated into the upsert's `SET` clause.
@@ -999,7 +1001,7 @@ mod tests {
         const CLIENT_KINDS: &[&str] = &[
             "contact", "tag", "project", "setting", "note", "event", "action",
             "interaction", "reminder", "contact_tag", "project_contact", "media",
-            "entity_link", "note_entity",
+            "entity_link", "note_entity", "knowledge",
         ];
         for kind in CLIENT_KINDS {
             assert!(

@@ -1771,7 +1771,7 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                "action", "contact", "event", "interaction", "media", "note",
+                "action", "contact", "event", "interaction", "knowledge", "media", "note",
                 "project", "reminder", "setting", "tag",
             ],
             "UPDATED_AT_TABLES changed — mirror the server's copy in \

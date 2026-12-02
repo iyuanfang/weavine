@@ -9,6 +9,7 @@ pub mod diagnostic;
 pub mod event;
 pub mod graph;
 pub mod interaction;
+pub mod knowledge;
 pub mod media;
 pub mod note;
 #[cfg(feature = "ocr")]
@@ -52,6 +53,7 @@ mod tests {
         ("event", include_str!("event.rs")),
         ("graph", include_str!("graph.rs")),
         ("interaction", include_str!("interaction.rs")),
+        ("knowledge", include_str!("knowledge.rs")),
         ("media", include_str!("media.rs")),
         ("note", include_str!("note.rs")),
         ("ocr", include_str!("ocr.rs")),

@@ -35,13 +35,17 @@ import type {
   CreateEventInput,
   CreateInteractionInput,
   CreateProjectInput,
+  CreateKnowledgeInput,
   CreateReminderInput,
   CreateTagInput,
+  FetchedKnowledge,
+  Knowledge,
   Event,
   EntityGraphNodeType,
   EntityGraphResponse,
   Interaction,
   ListContactsResult,
+  ListKnowledgeResult,
   ListNotesResult,
   ListMediaParams,
   LocalUser,
@@ -61,6 +65,7 @@ import type {
   UpdateContactInput,
   UpdateEventInput,
   UpdateNoteInput,
+  UpdateKnowledgeInput,
   UpdateInteractionInput,
   UpdateProjectInput,
   UpdateReminderInput,
@@ -512,6 +517,73 @@ export class HttpAdapter implements PRMAdapter {
         'GET',
         `/api/notes/${note_id}/entities`,
       ),
+  };
+
+  knowledge = {
+    list: (_user_id: string, query?: string | null, cursor?: string | null): Promise<ListKnowledgeResult> =>
+      request<ListKnowledgeResult>(
+        this.baseUrl,
+        'GET',
+        '/api/knowledge' + qs({ query, cursor }),
+        undefined,
+        { unwrap: false },
+      ),
+
+    get: async (_user_id: string, id: string): Promise<Knowledge | null> => {
+      try {
+        return await request<Knowledge>(this.baseUrl, 'GET', `/api/knowledge/${id}`);
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 404) return null;
+        throw e;
+      }
+    },
+
+    create: (_user_id: string, input: CreateKnowledgeInput): Promise<Knowledge> =>
+      request<Knowledge>(this.baseUrl, 'POST', '/api/knowledge', input),
+
+    update: async (_user_id: string, id: string, input: UpdateKnowledgeInput): Promise<Knowledge | null> => {
+      try {
+        return await request<Knowledge>(this.baseUrl, 'PUT', `/api/knowledge/${id}`, input);
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 404) return null;
+        throw e;
+      }
+    },
+
+    delete: async (_user_id: string, id: string): Promise<boolean> => {
+      try {
+        await request<void>(this.baseUrl, 'DELETE', `/api/knowledge/${id}`);
+        return true;
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 404) return false;
+        throw e;
+      }
+    },
+
+    // Server-side fetch + extract + AI summary (POST /api/knowledge/extract,
+    // create:false — the UI decides whether to save). Same extraction as the
+    // desktop (公众号 #js_content special-case), plus LLM summary when the
+    // server has WEAVINE_LLM_API_KEY configured.
+    fetch: async (url: string): Promise<FetchedKnowledge> => {
+      const res = await request<{
+        title: string;
+        site_name: string | null;
+        text: string;
+        summary: string;
+      }>(this.baseUrl, 'POST', '/api/knowledge/extract', { url });
+      return {
+        title: res.title,
+        summary: res.summary || res.text.slice(0, 160),
+        site_name: res.site_name,
+        text: res.text,
+      };
+    },
+    download: (_user_id: string, _id: string): Promise<string | null> =>
+      Promise.reject(new Error('原文文件仅保存在本地，网页版不可用')),
+    readFile: (_user_id: string, _id: string): Promise<string | null> =>
+      Promise.reject(new Error('原文文件仅保存在本地，网页版不可用')),
+    takeShare: (): Promise<{ url: string; title?: string | null } | null> =>
+      Promise.resolve(null),
   };
 
   settings = {

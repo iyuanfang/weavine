@@ -653,6 +653,117 @@ pub struct UpdateNoteInput {
     pub entity_links: Option<Vec<NoteEntityLink>>,
 }
 
+// ──────────────────────────────────────────────
+// Local knowledge base (collected links + downloaded original text)
+// ──────────────────────────────────────────────
+
+/// One collected link.
+///
+/// `tags` is a JSON-encoded `String[]` so tags travel with the row in the
+/// normal LWW sync (no junction table). `file_path` is desktop-only: it points
+/// at `<app_data_dir>/knowledge/<id>.md`, never leaves the device and is
+/// excluded from sync pushes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "sqlx", derive(sqlx::FromRow))]
+pub struct Knowledge {
+    pub id: String,
+    pub user_id: String,
+    pub title: String,
+    pub url: String,
+    pub summary: String,
+    pub tags: String,
+    pub source: String,
+    pub site_name: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "sqlx", sqlx(default))]
+    pub deleted_at: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "sqlx", sqlx(skip))]
+    pub file_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CreateKnowledgeInput {
+    #[serde(default)]
+    pub user_id: String,
+    pub title: String,
+    pub url: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default = "default_knowledge_source")]
+    pub source: String,
+    #[serde(default)]
+    pub site_name: Option<String>,
+    /// Desktop-only: save the fetched original text next to the row.
+    #[serde(default)]
+    pub save_file: bool,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+fn default_knowledge_source() -> String {
+    "manual".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct UpdateKnowledgeInput {
+    #[serde(default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub id: String,
+    pub title: Option<String>,
+    pub url: Option<String>,
+    pub summary: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub site_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListKnowledgeInput {
+    #[serde(default)]
+    pub user_id: String,
+    pub cursor: Option<String>,
+    pub query: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GetKnowledgeInput {
+    #[serde(default)]
+    pub user_id: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteKnowledgeInput {
+    #[serde(default)]
+    pub user_id: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FetchKnowledgeInput {
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FetchedKnowledge {
+    pub title: String,
+    pub summary: String,
+    pub site_name: Option<String>,
+    pub text: String,
+}
+
+/// One-shot handoff from the Android share sheet (Kotlin writes the JSON file).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KnowledgeSharePayload {
+    pub url: String,
+    pub title: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ListNotesInput {
     #[serde(default)]

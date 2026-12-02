@@ -95,6 +95,38 @@ commands::notification::schedule_for_reminder
 
 **Permissions**: Android 13+ requires `POST_NOTIFICATIONS` (already in `src-tauri/gen/android/app/src/main/AndroidManifest.xml`). Tauri capability `notification:default` already granted in `src-tauri/capabilities/default.json`.
 
+## Cross-file queries: prefer code-graph (codegraph) (since 2026-10)
+
+The repo has a pre-indexed code knowledge graph at `.codegraph/codegraph.db`
+(317 files / 5,656 nodes / 18 MB SQLite WAL, rebuilt in 2.3 s). The CLI
+`codegraph` is on `PATH` (installed globally as `@colbymchenry/codegraph`).
+
+Use it for questions grep can only answer by hand-bombing. Match the tool
+to the question:
+
+| Need | Command |
+|---|---|
+| find a symbol by name (function, type, route, constant) | `codegraph query <name>` |
+| who calls X | `codegraph callers <symbol>` |
+| what X calls | `codegraph callees <symbol>` |
+| what would break if I change X | `codegraph impact <symbol>` |
+| relevant source for an area | `codegraph explore <area>` |
+| one symbol's source + caller/callee trail | `codegraph node <symbol>` |
+| index health / reindex | `codegraph status D:\work\weavine` / `codegraph sync D:\work\weavine` |
+
+Code-graph already understands the project's structure: 1,838 functions,
+90 routes, 240 structs, 176 interfaces, 4 React components indexed.
+
+After editing code, run `codegraph sync D:\work\weavine` (or `codegraph
+daemon` for auto-tracking — but daemon is **off** by default). An idle
+`codegraph serve --mcp` watchdog kills itself after 60 s of no MCP
+traffic; this is fine, it self-restarts on the next call.
+
+Index file `.codegraph/codegraph.db` is untracked but its inner
+`.codegraph/.gitignore` already excludes it. Keep `.codegraph/` itself
+uncommitted (or add `.codegraph/` to the project `.gitignore` if you
+want the index hint visible).
+
 ## Hard rules (since v1.0.4)
 
 - **Do not** add a JS-side polling fallback for reminders on Tauri builds — the Rust scheduler owns it. Polling burns battery and can double-fire (Rust already marks `dispatched=1`).

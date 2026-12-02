@@ -38,13 +38,17 @@ import type {
   CreateNoteInput,
   CreateInteractionInput,
   CreateProjectInput,
+  CreateKnowledgeInput,
   CreateReminderInput,
   CreateTagInput,
+  FetchedKnowledge,
+  Knowledge,
   EntityGraphNodeType,
   EntityGraphResponse,
   Event,
   Interaction,
   ListContactsResult,
+  ListKnowledgeResult,
   ListNotesResult,
   ListMediaParams,
   LocalUser,
@@ -72,6 +76,7 @@ import type {
   UpdateContactInput,
   UpdateEventInput,
   UpdateInteractionInput,
+  UpdateKnowledgeInput,
   UpdateNoteInput,
   UpdateProjectInput,
   UpdateReminderInput,
@@ -403,6 +408,56 @@ export class TauriAdapter implements PRMAdapter {
         input: { user_id, note_id },
       });
     },
+  };
+
+  knowledge = {
+    list: async (_user_id: string, query?: string | null, cursor?: string | null): Promise<ListKnowledgeResult> => {
+      const user_id = await this.userIdReady;
+      const [items, has_more] = await invoke<[Knowledge[], boolean]>('list_knowledge', {
+        input: { user_id, cursor: cursor ?? null, query: query ?? null },
+      });
+      return {
+        items,
+        has_more,
+        cursor: items.length > 0
+          ? `${items[items.length - 1].updated_at},${items[items.length - 1].id}`
+          : null,
+      };
+    },
+    get: async (_user_id: string, id: string): Promise<Knowledge | null> => {
+      const user_id = await this.userIdReady;
+      return invoke<Knowledge | null>('get_knowledge', { input: { user_id, id } });
+    },
+    create: async (_user_id: string, input: CreateKnowledgeInput): Promise<Knowledge> => {
+      const user_id = await this.userIdReady;
+      return invoke<Knowledge>('create_knowledge', {
+        input: {
+          user_id,
+          ...input,
+          save_file: Boolean(input.text) && !TauriAdapter.isAndroidTauri,
+        },
+      });
+    },
+    update: async (_user_id: string, id: string, input: UpdateKnowledgeInput): Promise<Knowledge | null> => {
+      const user_id = await this.userIdReady;
+      return invoke<Knowledge | null>('update_knowledge', { input: { user_id, id, ...input } });
+    },
+    delete: async (_user_id: string, id: string): Promise<boolean> => {
+      const user_id = await this.userIdReady;
+      return invoke<boolean>('delete_knowledge', { input: { user_id, id } });
+    },
+    fetch: (url: string): Promise<FetchedKnowledge> =>
+      invoke<FetchedKnowledge>('fetch_knowledge', { input: { url } }),
+    download: async (_user_id: string, id: string): Promise<string | null> => {
+      const user_id = await this.userIdReady;
+      return invoke<string | null>('download_knowledge', { input: { user_id, id } });
+    },
+    readFile: async (_user_id: string, id: string): Promise<string | null> => {
+      const user_id = await this.userIdReady;
+      return invoke<string | null>('read_knowledge_file', { input: { user_id, id } });
+    },
+    takeShare: (): Promise<{ url: string; title?: string | null } | null> =>
+      invoke<{ url: string; title?: string | null } | null>('take_knowledge_share'),
   };
 
   settings = {

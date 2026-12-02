@@ -38,6 +38,7 @@ pub mod event;
 pub mod event_participant;
 pub mod graph;
 pub mod interaction;
+pub mod knowledge;
 pub mod note;
 pub mod project;
 pub mod project_contact;

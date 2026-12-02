@@ -1,7 +1,18 @@
 # 产品设计：收藏（书签）功能
 
-状态：设计稿 v1 · 2026-10-08
+状态：设计稿 v1 · 2026-10-08；**实现方案 v2 · 2026-11-30**
 一句话：**把微信里看到的好文章，变成人脉的一部分**——存链接、AI 总结、关联到人。
+
+> **v2 修订（2026-11-30）**：最终需求增加了「下载原文到文件」和「电脑端搜索查看知识库」，
+> 因此 §1 的「收藏即笔记」与 §7 的「不做全文存档」不再适用。实现采用独立的同步实体
+> `knowledge`（客户端各自做 LWW 同步），标签以 JSON 数组存放在行内；原文抓到后写入
+> `<app_data_dir>/knowledge/<id>.md`，该绝对路径是桌面专属列，**不进同步**。
+> 手机端通过 Android 分享面板（ACTION_SEND）一键收藏；桌面/网页端有独立的「知识库」页面
+> 做标题、URL、标签与原文全文检索。AI 总结/人脉关联仍是后续增量，不阻塞收藏主链路。
+>
+> 代码落点：`src-tauri/src/{models,migration,business/knowledge,commands/knowledge}.rs`、
+> `server/migrations/20261130000001_knowledge.sql`、`server/src/handlers/knowledge.rs`、
+> `apps/web-spa/src/routes/Knowledge.tsx`、`src-tauri/android-overrides/MainActivity.kt`。
 
 ---
 
