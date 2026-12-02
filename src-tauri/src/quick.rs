@@ -301,7 +301,12 @@ fn match_contact(s: &str, contacts: &[Contact]) -> Option<(String, f32)> {
         if let Some(phone) = &c.phone {
             // chars().rev().take(4): byte-slicing phone[len-4..] panics when
             // the number contains multibyte chars straddling the boundary.
-            let last4: String = phone.chars().rev().take(4).collect();
+            // Take the LAST 4 chars in natural order. (rev().take(4) yields
+            // them reversed — "8000" became "0008" and never matched.)
+            let last4: String = phone
+                .chars()
+                .skip(phone.chars().count().saturating_sub(4))
+                .collect();
             if last4.chars().count() == 4 && s.contains(&last4) {
                 best = Some((c.id.clone(), 0.95));
             }
