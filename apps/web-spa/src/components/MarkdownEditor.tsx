@@ -6,6 +6,7 @@ import {
   forwardRef,
   type CSSProperties,
 } from 'react';
+import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { EditorState, Compartment } from '@codemirror/state';
 import {
   EditorView,
@@ -52,6 +53,8 @@ interface MarkdownEditorProps {
   showWordCount?: boolean;
   /** Fires on ⌘S / Ctrl+S. Return `true` if handled to suppress the browser save dialog. */
   onSave?: () => boolean | void;
+  /** [[ 双向链接补全：返回可选的笔记标题列表（织遇知识库）。 */
+  wikilinkTitles?: () => Array<{ id: string; title: string }>;
 }
 
 interface EditorStats {
@@ -336,67 +339,88 @@ function insertImage() {
 function buildState(
   doc: string,
   readOnly: boolean,
-  onSave?: () => boolean | void,
+  onSave: (() => boolean | void) | undefined,
+  wikilinkTitles?: () => Array<{ id: string; title: string }>,
 ): EditorState {
-  return EditorState.create({
-    doc,
-    extensions: [
-      lineNumbers(),
-      highlightActiveLineGutter(),
-      drawSelection(),
-      history(),
-      bracketMatching(),
-      indentOnInput(),
-      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-      highlightActiveLine(),
-      keymap.of([
-        ...defaultKeymap,
-        ...historyKeymap,
-        indentWithTab,
-{ key: 'Mod-b', run: toggleWrap('**') },
-        { key: 'Mod-B', run: toggleWrap('**') },
-        { key: 'Mod-i', run: toggleWrap('*') },
-        { key: 'Mod-I', run: toggleWrap('*') },
-        { key: 'Mod-k', run: toggleWrap('[', '](https://)') },
-        { key: 'Mod-Shift-x', run: toggleWrap('~~') },
-        { key: 'Mod-Shift-X', run: toggleWrap('~~') },
-        { key: 'Mod-Shift-h', run: toggleWrap('==') },
-        { key: 'Mod-Shift-H', run: toggleWrap('==') },
-        { key: 'Mod-Shift-e', run: toggleWrap('`') },
-        { key: 'Mod-Shift-E', run: toggleWrap('`') },
-        { key: 'Mod-\\', run: clearFormatting },
-        { key: 'Mod-Shift-ArrowUp', run: moveSelectedLines(-1) },
-        { key: 'Mod-Shift-ArrowDown', run: moveSelectedLines(1) },
-      ]),
-      ...(onSave
-        ? [
-            Prec.highest(
-              keymap.of([
-                {
-                  key: 'Mod-s',
-                  preventDefault: true,
-                  run: () => onSave() !== false,
-                },
-              ]),
-            ),
-          ]
-        : []),
-      markdown({ base: markdownLanguage, codeLanguages: () => null }),
-      markdownPreview,
-      EditorView.lineWrapping,
-      EditorState.readOnly.of(readOnly),
-      EditorView.contentAttributes.of({ spellcheck: 'true' }),
-      EditorView.updateListener.of((v) => {
-        if (v.docChanged) {
-          v.view.dom.dispatchEvent(
-            new CustomEvent('markdown-change', { detail: v.state.doc.toString() }),
-          );
-        }
-      }),
-    ],
-  });
+  const extensions: Array<any> = [
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    drawSelection(),
+    history(),
+    bracketMatching(),
+    indentOnInput(),
+    syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+    highlightActiveLine(),
+    autocompletion({
+      override: [
+        (context: CompletionContext): CompletionResult | null => {
+          const before = context.matchBefore(/\[\[^[ \[\]]*$/);
+          if (!before) return null;
+          const typed = context.state
+            .sliceDoc(before.from + 2, context.pos)
+            .toLowerCase();
+          const options = wikilinkTitles
+            ? wikilinkTitles()
+                .filter((n) => n.title.toLowerCase().includes(typed))
+                .slice(0, 8)
+                .map((n) => ({
+                  label: n.title,
+                  apply: `${n.title}` + '\\]]',
+                  type: "text",
+                }))
+            : [];
+          if (options.length === 0) return null;
+          return { from: before.from + 2, options, validFor: /^[\[\]]*$/ };
+        },
+      ],
+    }),
+    keymap.of([
+      ...defaultKeymap,
+      ...historyKeymap,
+      indentWithTab,
+      { key: 'Mod-b', run: toggleWrap('**') },
+      { key: 'Mod-B', run: toggleWrap('**') },
+      { key: 'Mod-i', run: toggleWrap('*') },
+      { key: 'Mod-I', run: toggleWrap('*') },
+      { key: 'Mod-k', run: toggleWrap('[', '](https://)') },
+      { key: 'Mod-Shift-x', run: toggleWrap('~~') },
+      { key: 'Mod-Shift-X', run: toggleWrap('~~') },
+      { key: 'Mod-Shift-h', run: toggleWrap('==') },
+      { key: 'Mod-Shift-H', run: toggleWrap('==') },
+      { key: 'Mod-Shift-e', run: toggleWrap('`') },
+      { key: 'Mod-Shift-E', run: toggleWrap('`') },
+      { key: 'Mod-\\', run: clearFormatting },
+      { key: 'Mod-Shift-ArrowUp', run: moveSelectedLines(-1) },
+      { key: 'Mod-Shift-ArrowDown', run: moveSelectedLines(1) },
+    ]),
+    ...(onSave
+      ? [
+          Prec.highest(
+            keymap.of([
+              {
+                key: 'Mod-s',
+                preventDefault: true,
+                run: () => onSave() !== false,
+              },
+            ]),
+          ),
+        ]
+    : []),
+    markdown({ base: markdownLanguage, codeLanguages: () => null }),
+    markdownPreview,
+    EditorView.lineWrapping,
+    EditorState.readOnly.of(readOnly),
+    EditorView.contentAttributes.of({ spellcheck: "true" }),
+    EditorView.updateListener.of((v) => {
+      if (v.docChanged) {
+        v.view.dom.dispatchEvent(
+          new CustomEvent("markdown-change", { detail: v.state.doc.toString() }),
+        );
+      }
+    }),
+  ];
+  return EditorState.create({ doc, extensions });
 }
-
 function runToolbarAction(view: EditorView, action: ToolbarAction): void {
   const sel = view.state.selection.main;
   switch (action.kind) {
@@ -463,6 +487,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       hideToolbar = false,
       showWordCount = true,
       onSave,
+      wikilinkTitles,
     },
     ref,
   ) {
@@ -473,6 +498,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     onChangeRef.current = onChange;
     const onSaveRef = useRef(onSave);
     onSaveRef.current = onSave;
+    const wikilinkTitlesRef = useRef(wikilinkTitles);
+    wikilinkTitlesRef.current = wikilinkTitles;
     const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number } | null>(null);
     const [slashMenu, setSlashMenu] = useState<{
       x: number;
@@ -490,7 +517,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         // render's copy — and since MdEditor's saveFile closes over `content`,
         // ⌘S would then write the *stale* content and silently discard every
         // edit made since the file was opened.
-        state: buildState(value, !!readOnly, () => onSaveRef.current?.()),
+        state: buildState(value, !!readOnly, () => onSaveRef.current?.(), () => wikilinkTitlesRef.current?.() ?? []),
         parent: hostRef.current,
       });
       viewRef.current = view;

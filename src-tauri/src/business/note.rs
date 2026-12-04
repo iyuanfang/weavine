@@ -99,7 +99,7 @@ pub fn sync_note_entities(
     Ok(())
 }
 
-const ALLOWED_ENTITY_TYPES: &[&str] = &["contact", "project", "event", "action", "interaction"];
+const ALLOWED_ENTITY_TYPES: &[&str] = &["contact", "project", "event", "action", "interaction", "note"];
 
 fn validate_entity_links(links: &[NoteEntityLink]) -> Result<(), String> {
     for link in links {

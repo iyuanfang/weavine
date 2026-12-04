@@ -173,6 +173,9 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAdapter, isTauri } from '../lib/adapter';
 import { useUserId } from '../lib/auth';
 import { MarkdownView } from '../components/MarkdownView';
+import { NoteBacklinks } from '../components/NoteBacklinks';
+import { resolveNoteLinksFromBody, useNoteTitles } from '../lib/use-note-titles';
+import { extractWikilinks } from '../lib/markdown';
 import { MarkdownEditor, EditorToolbar } from '../components/MarkdownEditor';
 import { SearchablePicker } from '../components/SearchablePicker';
 import { GraphTab } from '../components/GraphTab';
@@ -350,7 +353,12 @@ function EntityPicker({ rosters, value, onChange }: EntityPickerProps) {
     <div className="entity-picker">
       <div className="entity-picker__chips">
         {value.length === 0 && <span className="entity-picker__empty">未关联任何实体</span>}
-        {value.map((l) => (
+        {value
+          .filter(
+            (l): l is NoteEntityLink & { entity_type: Exclude<NoteEntityLink['entity_type'], 'note'> } =>
+              l.entity_type !== 'note',
+          )
+          .map((l) => (
           <EntityChip
             key={`${l.entity_type}:${l.entity_id}`}
             link={l}
@@ -392,6 +400,7 @@ export function NoteNew() {
   const navigate = useNavigate();
   const rosters = useEntityRosters();
   const userId = useUserId() ?? '';
+  const noteTitles = useNoteTitles(userId, true);
   const [searchParams] = useSearchParams();
   const preContact = searchParams.get('link_contact');
   const preProject = searchParams.get('link_project');
@@ -459,10 +468,15 @@ export function NoteNew() {
     setSubmitting(true);
     setError(null);
     try {
+      const noteLinks = resolveNoteLinksFromBody(
+        body,
+        noteTitles,
+        extractWikilinks,
+      );
       const created = await adapter.notes.create(userId, {
         title: title.trim() || '（无标题）',
         body,
-        entity_links: links,
+        entity_links: [...links, ...noteLinks],
       });
       navigate(`/notes/${created.id}`);
     } catch (err) {
@@ -603,6 +617,7 @@ if ((e.metaKey || e.ctrlKey) && e.key === 'e' && !e.shiftKey && !e.altKey) {
                 <MarkdownEditor
                   ref={newEditorRef}
                   value={body}
+                  wikilinkTitles={() => noteTitles}
                   hideToolbar={mode === 'split'}
                   onChange={(next) => {
                     if (!title.trim()) {
@@ -656,6 +671,7 @@ export function NoteDetail() {
   const rosters = useEntityRosters();
   const [searchParams] = useSearchParams();
   const [note, setNote] = useState<Note | null | undefined>(undefined);
+  const noteTitles = useNoteTitles(userId, Boolean(userId) && Boolean(note));
   const [mode, setMode] = useState<'edit' | 'preview' | 'split'>('preview');
   const [tocOpen, setTocOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
@@ -694,8 +710,14 @@ export function NoteDetail() {
       debounceHandleRef.current = null;
     }
     const title = draftTitle.trim() || '（无标题）';
-    const linksSnapshot = draftLinks;
     const bodySnapshot = draftBody;
+    const noteLinks = resolveNoteLinksFromBody(
+      bodySnapshot,
+      noteTitles,
+      extractWikilinks,
+      id,
+    );
+    const linksSnapshot = [...draftLinks, ...noteLinks];
     dirtyRef.current = false;
     saveTokenRef.current += 1;
     const myToken = saveTokenRef.current;
@@ -1014,7 +1036,7 @@ if ((e.metaKey || e.ctrlKey) && e.key === 'e' && !e.shiftKey && !e.altKey) {
             <div style={{ flex: 1, display: 'flex', minWidth: 0, alignItems: 'stretch' }}>
             {(mode === 'edit' || mode === 'split') && (
               <div className="note-edit__editor" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-                <MarkdownEditor ref={editEditorRef} value={draftBody} hideToolbar={mode === 'split'} onChange={setDraftBody} />
+                <MarkdownEditor ref={editEditorRef} value={draftBody} wikilinkTitles={() => noteTitles} hideToolbar={mode === 'split'} onChange={setDraftBody} />
               </div>
             )}
             {(mode === 'preview' || mode === 'split') && (
@@ -1028,6 +1050,7 @@ if ((e.metaKey || e.ctrlKey) && e.key === 'e' && !e.shiftKey && !e.altKey) {
                 }}
               >
                 <MarkdownView body={draftBody} />
+                <NoteBacklinks userId={userId} noteId={id ?? ''} />
               </div>
             )}
             </div>

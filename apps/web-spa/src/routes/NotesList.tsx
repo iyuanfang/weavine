@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useInfiniteList, useScrollSentinel } from '../lib/useInfiniteList';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { FilterPanelShell } from '../components/FilterPanelShell';
 import { MobileMenuButton } from '../components/MobileMenuButton';
@@ -44,7 +44,10 @@ export function NotesList() {
   const adapter = useAdapter();
   const userId = useUserId() ?? '';
   const navigate = useNavigate();
-  const [search, setSearch] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  // [[笔记链接]] 落地：/notes?wiki=标题 → 预填搜索框定位目标笔记。
+  const wikiTarget = searchParams.get('wiki') ?? '';
+  const [search, setSearch] = useState(wikiTarget);
   const [linked, setLinked] = useState<LinkedFilter>('all');
   const [sortBy, setSortBy] = useState<SortKey>('updated');
   const { items: notes, hasMore, isLoading, error: listError, fetchMore } = useInfiniteList({
@@ -85,6 +88,11 @@ export function NotesList() {
     // 'updated' keeps the server's updated_at DESC order.
     return sorted;
   }, [notes, search, linked, sortBy]);
+
+  useEffect(() => {
+    if (wikiTarget) setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wikiTarget]);
 
   const hasActiveFilter = Boolean(search.trim() || linked !== 'all');
   const clearAll = () => {

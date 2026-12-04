@@ -424,7 +424,7 @@ export interface Note {
 }
 
 export interface NoteEntityLink {
-  entity_type: 'contact' | 'project' | 'action' | 'event' | 'interaction';
+  entity_type: 'contact' | 'project' | 'action' | 'event' | 'interaction' | 'note';
   entity_id: string;
 }
 
