@@ -815,3 +815,25 @@ pub struct NoteBacklink {
     pub snippet: String,
     pub updated_at: String,
 }
+
+// ── 挂载文件夹索引（桌面专属，不进同步）────────────────────────────────
+// 文件不动位置，织遇只建索引：文件是唯一事实源，DB 只存元数据 + 搜索缓存。
+
+#[derive(serde::Serialize, Clone)]
+pub struct MountedFolderInfo {
+    pub path: String,
+    pub added_at: String,
+    pub last_scan_at: Option<String>,
+    pub file_count: i64,
+}
+
+#[derive(serde::Serialize, Clone)]
+pub struct IndexedFile {
+    pub path: String,
+    pub folder_path: String,
+    pub title: String,
+    pub tags: String,
+    pub mtime_ms: i64,
+    pub size_bytes: i64,
+    pub missing: bool,
+}

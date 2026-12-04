@@ -7,6 +7,7 @@ pub mod graph;
 pub mod interaction;
 pub mod install_id;
 pub mod knowledge;
+pub mod mounted_files;
 pub mod notification;
 pub mod note;
 pub mod params;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { MobileMenuButton } from '../components/MobileMenuButton';
 import { isTauri, useAdapter } from '../lib/adapter';
 import { knowledgeTags, type FetchedKnowledge, type Knowledge } from '../lib/adapter/types';
+import { MountedFilesSection } from '../components/MountedFilesSection';
 import { useUserId } from '../lib/auth';
 
 interface SharePayload {
@@ -253,6 +254,8 @@ export function Knowledge() {
         placeholder="搜索标题、链接、标签或原文内容…"
         style={{ marginBottom: 16 }}
       />
+
+      {isTauri && <MountedFilesSection />}
 
       {error && (
         <div className="card" style={{ color: 'var(--danger, #dc2626)', marginBottom: 12 }}>

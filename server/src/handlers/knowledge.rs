@@ -51,8 +51,8 @@ pub async fn list(
          WHERE user_id = $1 AND deleted_at IS NULL \
          AND ($5::text IS NULL OR title ILIKE $5 OR url ILIKE $5 \
               OR summary ILIKE $5 OR tags ILIKE $5) \
-         AND ($2::text IS NULL OR updated_at < $2::timestamptz \
-              OR (updated_at = $2::timestamptz AND id > $3)) \
+         AND ($2::text IS NULL OR updated_at < $2 \
+              OR (updated_at = $2 AND id > $3)) \
          ORDER BY updated_at DESC, id ASC LIMIT $4"
     );
     let like = search.map(|s| format!("%{s}%"));

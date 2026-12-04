@@ -82,6 +82,8 @@ import type {
   UpdateReminderInput,
   UpdateTagInput,
   UploadMediaInput,
+  MountedFolderInfo,
+  IndexedFile,
 } from './types';
 
 type UserIdPayload = { user_id?: string | null; [k: string]: unknown };
@@ -458,6 +460,22 @@ export class TauriAdapter implements PRMAdapter {
     },
     takeShare: (): Promise<{ url: string; title?: string | null } | null> =>
       invoke<{ url: string; title?: string | null } | null>('take_knowledge_share'),
+  };
+
+  // 挂载文件夹索引（桌面专属）— 文件不动位置，织遇只建索引。
+  mountedFiles = {
+    mount: (user_id: string, path: string): Promise<number> =>
+      invoke<number>('mount_folder', { input: { user_id, path } }),
+    unmount: (user_id: string, path: string): Promise<number> =>
+      invoke<number>('unmount_folder', { input: { user_id, path } }),
+    listFolders: (user_id: string): Promise<MountedFolderInfo[]> =>
+      invoke<MountedFolderInfo[]>('list_mounted_folders', { user_id }),
+    rescan: (user_id: string): Promise<number> =>
+      invoke<number>('rescan_mounted_folders', { user_id }),
+    search: (user_id: string, query: string): Promise<IndexedFile[]> =>
+      invoke<IndexedFile[]>('search_indexed_files', { input: { user_id, query } }),
+    readFile: (user_id: string, path: string): Promise<string> =>
+      invoke<string>('read_indexed_file', { input: { user_id, path } }),
   };
 
   settings = {

@@ -263,6 +263,27 @@ CREATE TABLE IF NOT EXISTS "Knowledge" (
     "updated_at" TEXT NOT NULL,
     "deleted_at" TEXT
 );
+
+-- 挂载的外部文件夹索引（桌面专属，文件不动位置，织遇只建索引；不进同步）。
+CREATE TABLE IF NOT EXISTS "MountedFolder" (
+    "path" TEXT PRIMARY KEY,
+    "user_id" TEXT NOT NULL,
+    "added_at" TEXT NOT NULL,
+    "last_scan_at" TEXT
+);
+CREATE TABLE IF NOT EXISTS "MountedFileIndex" (
+    "path" TEXT PRIMARY KEY,
+    "user_id" TEXT NOT NULL,
+    "folder_path" TEXT NOT NULL REFERENCES "MountedFolder"("path") ON DELETE CASCADE,
+    "title" TEXT NOT NULL,
+    "tags" TEXT NOT NULL DEFAULT '[]',
+    "mtime_ms" INTEGER NOT NULL,
+    "size_bytes" INTEGER NOT NULL,
+    "content_cache" TEXT NOT NULL DEFAULT '',
+    "indexed_at" TEXT NOT NULL,
+    "missing" INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS "MountedFileIndex_user_idx" ON "MountedFileIndex"("user_id");
 "#;
 
 const INDEX_SQL: &str = r#"

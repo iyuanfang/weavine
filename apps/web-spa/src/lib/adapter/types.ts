@@ -508,6 +508,27 @@ export function knowledgeTags(item: Knowledge): string[] {
   }
 }
 
+
+// ── 挂载文件夹索引（桌面专属）────────────────────────────────────────────
+// 文件不动位置，织遇只建索引。文件是唯一事实源；DB 只存元数据 + 搜索缓存。
+
+export interface MountedFolderInfo {
+  path: string;
+  added_at: string;
+  last_scan_at: string | null;
+  file_count: number;
+}
+
+export interface IndexedFile {
+  path: string;
+  folder_path: string;
+  title: string;
+  tags: string;
+  mtime_ms: number;
+  size_bytes: number;
+  missing: boolean;
+}
+
 export interface MdReadResult {
   content: string;
   encoding: string;
@@ -740,6 +761,16 @@ export interface PRMAdapter {
     readFile(user_id: string, id: string): Promise<string | null>;
     /** Tauri-only: consume the Android share-sheet handoff (one shot). */
     takeShare(): Promise<{ url: string; title?: string | null } | null>;
+  };
+
+  // 挂载文件夹索引（桌面专属）：文件不动位置，织遇只建索引。
+  mountedFiles: {
+    mount(user_id: string, path: string): Promise<number>;
+    unmount(user_id: string, path: string): Promise<number>;
+    listFolders(user_id: string): Promise<MountedFolderInfo[]>;
+    rescan(user_id: string): Promise<number>;
+    search(user_id: string, query: string): Promise<IndexedFile[]>;
+    readFile(user_id: string, path: string): Promise<string>;
   };
 
   /** Tauri-only: returns the seeded local user (anonymous install). HttpAdapter throws. */

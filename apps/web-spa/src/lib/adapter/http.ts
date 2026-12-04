@@ -586,6 +586,16 @@ export class HttpAdapter implements PRMAdapter {
       Promise.resolve(null),
   };
 
+  // 挂载文件夹索引（桌面专属）— 网页版无本地文件夹访问。
+  mountedFiles = {
+    mount: () => Promise.reject(new Error('挂载文件夹仅桌面版可用')),
+    unmount: () => Promise.reject(new Error('挂载文件夹仅桌面版可用')),
+    listFolders: () => Promise.resolve([]),
+    rescan: () => Promise.reject(new Error('挂载文件夹仅桌面版可用')),
+    search: () => Promise.resolve([]),
+    readFile: () => Promise.reject(new Error('挂载文件夹仅桌面版可用')),
+  };
+
   settings = {
     list: (user_id: string): Promise<Setting[]> =>
       request<Setting[]>(this.baseUrl, 'GET', '/api/settings' + qs({ user_id })),
