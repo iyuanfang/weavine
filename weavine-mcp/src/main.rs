@@ -32,6 +32,7 @@ async fn main() -> anyhow::Result<()> {
         tier = ?cfg.tier,
         transport = ?cfg.transport,
         http_bind = %cfg.http_bind,
+        local_db = ?cfg.local_db,
         "weavine-mcp starting"
     );
 

@@ -24,18 +24,42 @@ curl -s -X POST http://127.0.0.1:8080/api/api_keys \
 # → {"id":"...","key":"wvk_...","name":"codex",...}
 
 # 4. Configure your MCP client (see ../../../.codex/config.toml or
-#    ../../../.opencode/mcp.json) with WEAVINE_API_KEY=wvk_...
+#    ../../../.opencode/mcp.json) with WEAVINE_MCP_API_KEY=wvk_...
 
 # 5. From the MCP client, the tools are now available as `weavine.*`
 #    e.g. `weavine.list_contacts({"limit": 10})`.
 ```
 
+## Local mounted-file index (desktop, no API key needed)
+
+When the desktop SQLite index exists (`%APPDATA%/com.weavine.desktop/dev.db` on
+Windows, `~/Library/Application Support/com.weavine.desktop/dev.db` on macOS,
+with the `MountedFolder` table initialized by Weavine v1.9.1+), `weavine-mcp`
+automatically exposes 4 extra tools — no cloud server and no `wvk_` API key
+required. Set `WEAVINE_LOCAL_DB=/abs/path/to/weavine.db` to override the path
+(or to enable the tools before the desktop app has initialized the index).
+
+These tools call `weavine_lib::business::mounted_files` directly:
+
+| Tool | Args | Behavior |
+|------|------|----------|
+| `mounted_list_folders` | — | Mounted folders + indexed `.md` count |
+| `mounted_search` | `{query}` | Search title, tags and cached body (LIKE, max 200, newest first) |
+| `mounted_read` | `{path}` | Read an indexed `.md` file; rejects paths outside mounted folders |
+| `mounted_rescan` | — | Incremental mtime-based rescan of mounted folders; refreshes the index only |
+
+**Files are never moved, renamed or rewritten.** `list/search/read` open the DB
+read-only; `mounted_rescan` writes only `MountedFileIndex` / `MountedFolder`.
+Tools are hidden entirely when no local index is available, so existing
+deployments are unaffected.
+
 ## Tiers
 
 | Tier     | Trigger env                  | Tools |
 |----------|------------------------------|-------|
-| Default  | (unset) or `WEAVINE_MCP_TIER=default` | 37 (contact, event, action, project, reminder, note, quick) |
+| Default  | (unset) or `WEAVINE_MCP_TIER=default` | 39 (contact, event, action, project, reminder, note, quick) |
 | Full     | `WEAVINE_MCP_TIER=full`      | 57 (adds auth_jwt, diagnostic, tag, interaction, setting, search, sync) |
+| +Local   | local index detected or `WEAVINE_LOCAL_DB` set | +4 (`mounted_*`, independent of tier/key) |
 
 Tier selection is per-process: change the env var and restart the MCP
 server.
@@ -54,12 +78,15 @@ the header so a key can be created before authentication exists.
 
 ## Configuration
 
-| Env var              | Default                       | Notes |
-|----------------------|-------------------------------|-------|
-| `WEAVINE_BASE_URL`   | `http://127.0.0.1:8080`       | weavine-server origin |
-| `WEAVINE_API_KEY`    | (empty)                       | `wvk_…` key. Omit for auth-only use. |
-| `WEAVINE_MCP_TIER`   | `default`                     | `default` / `full` |
-| `RUST_LOG`           | `info`                        | tracing-subscriber picks this up |
+| Env var                 | Default                       | Notes |
+|-------------------------|-------------------------------|-------|
+| `WEAVINE_MCP_BASE_URL`  | `http://127.0.0.1:3000`       | weavine-server origin |
+| `WEAVINE_MCP_API_KEY`   | (empty)                       | `wvk_…` key (`WV_MCP_KEY` alias). Omit for auth-only or local-only use. |
+| `WEAVINE_MCP_TIER`      | `default`                     | `default` / `full` |
+| `WEAVINE_MCP_TRANSPORT` | `stdio`                       | `stdio` / `http` |
+| `WEAVINE_MCP_HTTP_BIND` | `127.0.0.1:3001`              | bind address in HTTP mode |
+| `WEAVINE_LOCAL_DB`      | auto-detect desktop `dev.db`  | explicit path to `weavine.db`; enables `mounted_*` tools |
+| `RUST_LOG`              | `info`                        | tracing-subscriber picks this up |
 
 ## Tools inventory
 
@@ -82,6 +109,7 @@ interaction (Tier 2)    list / get / create / update / delete
 setting (Tier 2)        list_settings / upsert_setting / delete_setting
 search (Tier 2)         search
 sync (Tier 2)           sync_manifest / sync_pull
+mounted (Local)         list_folders / search / read / rescan
 ```
 
 Tool return types are the underlying JSON bodies from weavine-server.
@@ -118,6 +146,7 @@ works through both MCP and REST.
 - `src/tools/setting.rs`    — Tier 2 (3)
 - `src/tools/search.rs`     — Tier 2 (1)
 - `src/tools/sync.rs`       — Tier 2 (2)
+- `src/tools/mounted_files.rs` — Local (4) — direct desktop SQLite via `weavine_lib`
 
 All tool handlers carry `#[tracing::instrument(skip_all, fields(tool
 = stringify!(name)))]`, so every MCP call shows up as a span named

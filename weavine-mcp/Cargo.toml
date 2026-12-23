@@ -22,6 +22,10 @@ thiserror = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 futures = "0.3"
+# Local mounted-file index: reuse the desktop business layer (no Tauri feature).
+weavine = { path = "../src-tauri", default-features = false }
+rusqlite = { version = "0.31", features = ["bundled"] }
+dirs = "5"
 
 [profile.release]
 lto = "thin"

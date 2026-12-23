@@ -268,6 +268,44 @@ fn public_auth_tool_names() -> &'static [&'static str] {
     &["auth_register", "auth_login"]
 }
 
+/// Tools operating on the desktop-local SQLite index. Enabled only when
+/// `WEAVINE_LOCAL_DB` resolves to an existing `weavine.db`; they never hit
+/// weavine-server and therefore need no `wvk_` API key.
+fn local_tool_names() -> &'static [&'static str] {
+    &[
+        "mounted_list_folders",
+        "mounted_search",
+        "mounted_read",
+        "mounted_rescan",
+    ]
+}
+
+fn local_tools() -> Vec<Tool> {
+    use crate::tools::mounted_files;
+    vec![
+        tool(
+            "mounted_list_folders",
+            "List folders mounted in Weavine desktop and their indexed .md counts.",
+            empty_schema(),
+        ),
+        tool(
+            "mounted_search",
+            "Full-text search over mounted local .md files (title, tags, cached body).",
+            schema_of::<mounted_files::MountedSearchInput>(),
+        ),
+        tool(
+            "mounted_read",
+            "Read a mounted local .md file by absolute path (must be inside a mounted folder).",
+            schema_of::<mounted_files::MountedReadInput>(),
+        ),
+        tool(
+            "mounted_rescan",
+            "Incrementally rescan mounted folders and refresh the local index (files untouched).",
+            empty_schema(),
+        ),
+    ]
+}
+
 impl ServerHandler for WeavineMcpServer {
     async fn call_tool(
         &self,
@@ -276,6 +314,23 @@ impl ServerHandler for WeavineMcpServer {
     ) -> Result<CallToolResult, RmcpError> {
         let args = request.arguments;
         let name = request.name.as_ref();
+
+        // Local mounted-file tools bypass the cloud tier/key checks.
+        if local_tool_names().contains(&name) {
+            if self.cfg.local_db.is_none() {
+                return Err(McpError::BadInput(
+                    "local mounted-file tools require WEAVINE_LOCAL_DB pointing to weavine.db"
+                        .into(),
+                )
+                .into());
+            }
+            let v = API_KEY
+                .scope(String::new(), async move { self.dispatch_tool(name, args).await })
+                .await?;
+            let content = ContentBlock::json(v)
+                .map_err(|e| RmcpError::internal_error(e.to_string(), None))?;
+            return Ok(CallToolResult::success(vec![content]));
+        }
 
         // Tier check: Tier 2 tools require full tier; unknown tools are rejected.
         if tier2_tool_names().contains(&name) {
@@ -311,6 +366,9 @@ impl ServerHandler for WeavineMcpServer {
         if matches!(self.cfg.tier, Tier::Full) {
             tools.extend(tier2_tools());
         }
+        if self.cfg.local_db.is_some() {
+            tools.extend(local_tools());
+        }
         Ok(ListToolsResult {
             meta: None,
             next_cursor: None,
@@ -321,15 +379,19 @@ impl ServerHandler for WeavineMcpServer {
     fn get_info(&self) -> ServerInfo {
         let tier = self.cfg.tier.clone();
         let caps = ServerCapabilities::builder().enable_tools().build();
+        let mut instructions = match tier {
+            Tier::Default => "weavine-mcp (Tier 1): contacts, events, actions, projects, reminders, notes, quick-parse. Set WEAVINE_MCP_TIER=full for additional resources.".to_string(),
+            Tier::Full => "weavine-mcp (Tier 2 / full): full access.".to_string(),
+        };
+        if self.cfg.local_db.is_some() {
+            instructions.push_str(" Local mounted-file index tools enabled (mounted_list_folders / mounted_search / mounted_read / mounted_rescan).");
+        }
         ServerInfo::new(caps)
             .with_server_info(Implementation::new(
                 "weavine-mcp",
                 env!("CARGO_PKG_VERSION"),
             ))
-            .with_instructions(match tier {
-                Tier::Default => "weavine-mcp (Tier 1): contacts, events, actions, projects, reminders, notes, quick-parse. Set WEAVINE_MCP_TIER=full for additional resources.".to_string(),
-                Tier::Full => "weavine-mcp (Tier 2 / full): full access.".to_string(),
-            })
+            .with_instructions(instructions)
     }
 }
 
@@ -555,6 +617,32 @@ impl WeavineMcpServer {
             "sync_pull" => {
                 let input: crate::tools::sync::SyncPullInput = Self::parse(args)?;
                 self.sync_pull(input).await?
+            }
+            "mounted_list_folders" => {
+                let db = self.cfg.local_db.as_deref().ok_or_else(|| {
+                    McpError::BadInput("WEAVINE_LOCAL_DB is not configured".into())
+                })?;
+                crate::tools::mounted_files::list_folders(db)?
+            }
+            "mounted_search" => {
+                let db = self.cfg.local_db.as_deref().ok_or_else(|| {
+                    McpError::BadInput("WEAVINE_LOCAL_DB is not configured".into())
+                })?;
+                let input: crate::tools::mounted_files::MountedSearchInput = Self::parse(args)?;
+                crate::tools::mounted_files::search(db, input)?
+            }
+            "mounted_read" => {
+                let db = self.cfg.local_db.as_deref().ok_or_else(|| {
+                    McpError::BadInput("WEAVINE_LOCAL_DB is not configured".into())
+                })?;
+                let input: crate::tools::mounted_files::MountedReadInput = Self::parse(args)?;
+                crate::tools::mounted_files::read(db, input)?
+            }
+            "mounted_rescan" => {
+                let db = self.cfg.local_db.as_deref().ok_or_else(|| {
+                    McpError::BadInput("WEAVINE_LOCAL_DB is not configured".into())
+                })?;
+                crate::tools::mounted_files::rescan(db)?
             }
             other => {
                 return Err(McpError::BadInput(format!("unknown tool: {other}")));
