@@ -1,0 +1,73 @@
+//! 挂载外部文件夹索引（桌面专属）— 文件不动位置，织遇只建索引。
+//! 见 business/mounted_files.rs 头注释与 docs/design/ 挂载索引设计。
+
+use crate::business;
+use crate::db::Database;
+use crate::models::*;
+use tauri::State;
+
+#[derive(serde::Deserialize)]
+pub struct MountFolderInput {
+    pub user_id: String,
+    pub path: String,
+}
+
+#[tauri::command]
+pub fn mount_folder(db: State<Database>, input: MountFolderInput) -> Result<usize, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    business::mounted_files::mount_folder(&conn, &input.user_id, std::path::Path::new(&input.path))
+}
+
+#[derive(serde::Deserialize)]
+pub struct UnmountFolderInput {
+    pub user_id: String,
+    pub path: String,
+}
+
+#[tauri::command]
+pub fn unmount_folder(db: State<Database>, input: UnmountFolderInput) -> Result<usize, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    business::mounted_files::unmount_folder(&conn, &input.user_id, &input.path)
+}
+
+#[tauri::command]
+pub fn list_mounted_folders(
+    db: State<Database>,
+    user_id: String,
+) -> Result<Vec<MountedFolderInfo>, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    business::mounted_files::list_folders(&conn, &user_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn rescan_mounted_folders(db: State<Database>, user_id: String) -> Result<usize, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    business::mounted_files::rescan_all(&conn, &user_id)
+}
+
+#[derive(serde::Deserialize)]
+pub struct SearchIndexedInput {
+    pub user_id: String,
+    pub query: String,
+}
+
+#[tauri::command]
+pub fn search_indexed_files(
+    db: State<Database>,
+    input: SearchIndexedInput,
+) -> Result<Vec<IndexedFile>, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    business::mounted_files::search_indexed(&conn, &input.user_id, &input.query).map_err(|e| e.to_string())
+}
+
+#[derive(serde::Deserialize)]
+pub struct ReadIndexedInput {
+    pub user_id: String,
+    pub path: String,
+}
+
+#[tauri::command]
+pub fn read_indexed_file(db: State<Database>, input: ReadIndexedInput) -> Result<String, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    business::mounted_files::read_indexed(&conn, &input.user_id, &input.path)
+}
