@@ -473,6 +473,8 @@ pub fn run() {
             commands::mounted_files::rescan_mounted_folders,
             commands::mounted_files::search_indexed_files,
             commands::mounted_files::read_indexed_file,
+            commands::mounted_files::resolve_mounted_link,
+            commands::mounted_files::mounted_file_backlinks,
             knowledge::export_knowledge_md_tree,
             knowledge::take_knowledge_share,
             commands::graph::entity_graph,

@@ -54,7 +54,7 @@ interface MarkdownEditorProps {
   /** Fires on ⌘S / Ctrl+S. Return `true` if handled to suppress the browser save dialog. */
   onSave?: () => boolean | void;
   /** [[ 双向链接补全：返回可选的笔记标题列表（织遇知识库）。 */
-  wikilinkTitles?: () => Array<{ id: string; title: string }>;
+  wikilinkTitles?: () => Array<{ id: string; title: string; insert?: string }>;
 }
 
 interface EditorStats {
@@ -340,7 +340,7 @@ function buildState(
   doc: string,
   readOnly: boolean,
   onSave: (() => boolean | void) | undefined,
-  wikilinkTitles?: () => Array<{ id: string; title: string }>,
+  wikilinkTitles?: () => Array<{ id: string; title: string; insert?: string }>,
 ): EditorState {
   const extensions: Array<any> = [
     lineNumbers(),
@@ -365,7 +365,7 @@ function buildState(
                 .slice(0, 8)
                 .map((n) => ({
                   label: n.title,
-                  apply: `${n.title}` + '\\]]',
+                  apply: `${n.insert ?? n.title}` + '\\]]',
                   type: "text",
                 }))
             : [];

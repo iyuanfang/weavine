@@ -476,6 +476,10 @@ export class TauriAdapter implements PRMAdapter {
       invoke<IndexedFile[]>('search_indexed_files', { input: { user_id, query } }),
     readFile: (user_id: string, path: string): Promise<string> =>
       invoke<string>('read_indexed_file', { input: { user_id, path } }),
+    resolve: (user_id: string, text: string): Promise<IndexedFile | null> =>
+      invoke<IndexedFile | null>('resolve_mounted_link', { input: { user_id, text } }),
+    backlinks: (user_id: string, path: string): Promise<NoteBacklink[]> =>
+      invoke<NoteBacklink[]>('mounted_file_backlinks', { input: { user_id, path } }),
   };
 
   settings = {

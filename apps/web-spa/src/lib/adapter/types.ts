@@ -771,6 +771,10 @@ export interface PRMAdapter {
     rescan(user_id: string): Promise<number>;
     search(user_id: string, query: string): Promise<IndexedFile[]>;
     readFile(user_id: string, path: string): Promise<string>;
+    /** Resolve `[[file:标题]]` / `[[路径/带斜杠]]` to a mounted file. */
+    resolve(user_id: string, text: string): Promise<IndexedFile | null>;
+    /** Notes whose body links to this mounted file. */
+    backlinks(user_id: string, path: string): Promise<NoteBacklink[]>;
   };
 
   /** Tauri-only: returns the seeded local user (anonymous install). HttpAdapter throws. */

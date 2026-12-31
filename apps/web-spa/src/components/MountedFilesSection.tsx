@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { isTauri, useAdapter } from '../lib/adapter';
 import { mdEditorUrl } from '../lib/md-path';
@@ -7,6 +7,7 @@ import { useUserId } from '../lib/auth';
 import {
   type IndexedFile,
   type MountedFolderInfo,
+  type NoteBacklink,
 } from '../lib/adapter/types';
 
 /**
@@ -27,6 +28,11 @@ export function MountedFilesSection() {
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reader, setReader] = useState<{ path: string; title: string; text: string } | null>(null);
+  const [backlinks, setBacklinks] = useState<NoteBacklink[]>([]);
+  const [searchParams] = useSearchParams();
+  const wikiTarget = searchParams.get('wiki');
+  const openTarget = searchParams.get('open');
+  const handledTarget = useRef<string | null>(null);
 
   const isDesktop = isTauri;
 
@@ -132,6 +138,53 @@ export function MountedFilesSection() {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [isDesktop, silentRescan]);
+
+  // 笔记里的 [[file:标题]] / [[路径/带斜杠]] 点进来时打开对应文件。
+  useEffect(() => {
+    if (!isDesktop) return;
+    const target = openTarget ?? wikiTarget;
+    if (!target) return;
+    const key = `${openTarget ? 'open' : 'wiki'}:${target}`;
+    if (handledTarget.current === key) return;
+    handledTarget.current = key;
+    let cancelled = false;
+    (async () => {
+      try {
+        const file = openTarget
+          ? files.find((f) => f.path === openTarget) ?? null
+          : await adapter.mountedFiles.resolve(userId, target);
+        if (cancelled || !file) return;
+        const text = await adapter.mountedFiles.readFile(userId, file.path);
+        if (cancelled) return;
+        setReader({ path: file.path, title: file.title, text });
+      } catch {
+        // 链接指向的文件不在库里（或者已被移除）——保持安静，不打断页面
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter, userId, wikiTarget, openTarget, files, isDesktop]);
+
+  // 反向链接：哪些笔记引用了这个文件。
+  useEffect(() => {
+    if (!reader) {
+      setBacklinks([]);
+      return;
+    }
+    let cancelled = false;
+    adapter.mountedFiles
+      .backlinks(userId, reader.path)
+      .then((rows) => {
+        if (!cancelled) setBacklinks(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setBacklinks([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter, userId, reader]);
 
   if (!isDesktop) return null;
 
@@ -291,6 +344,39 @@ export function MountedFilesSection() {
             <div style={{ fontSize: 12, color: 'var(--text-muted, #6b7280)', wordBreak: 'break-all', marginBottom: 12 }}>
               {reader.path}
             </div>
+            {backlinks.length > 0 && (
+              <div
+                style={{
+                  marginBottom: 12, padding: '8px 10px', borderRadius: 8,
+                  background: 'var(--surface-muted, #f8fafc)', fontSize: 13,
+                }}
+              >
+                <div style={{ fontWeight: 600, marginBottom: 4 }}>🔗 被这些笔记引用（{backlinks.length}）</div>
+                {backlinks.map((l) => (
+                  <button
+                    key={l.note_id}
+                    type="button"
+                    onClick={() => {
+                      setReader(null);
+                      navigate(`/notes/${l.note_id}`);
+                    }}
+                    style={{
+                      display: 'block', width: '100%', textAlign: 'left',
+                      background: 'none', border: 'none', padding: '3px 0',
+                      cursor: 'pointer', fontSize: 13, color: 'var(--accent, #059669)',
+                    }}
+                  >
+                    📄 {l.note_title}
+                    {l.snippet && (
+                      <span style={{ color: 'var(--text-muted, #9ca3af)' }}>
+                        {' '}
+                        — {l.snippet.slice(0, 60)}…
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
             <div style={{ whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.7 }}>{reader.text}</div>
           </div>
         </div>

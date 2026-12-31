@@ -261,6 +261,195 @@ pub fn read_indexed(conn: &Connection, user_id: &str, path: &str) -> Result<Stri
     std::fs::read_to_string(&canon_target).map_err(|e| format!("读取失败: {e}"))
 }
 
+// ── 双向链接（笔记 ↔ 挂载文件）─────────────────────────────────────────────
+
+/// 索引里所有可用的文件（missing 的不参与）。
+fn list_indexed(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<IndexedFile>> {
+    let mut stmt = conn.prepare(
+        "SELECT path, folder_path, title, tags, mtime_ms, size_bytes, missing \
+         FROM MountedFileIndex WHERE user_id = ?1 AND missing = 0 ORDER BY mtime_ms DESC",
+    )?;
+    let rows = stmt.query_map(rusqlite::params![user_id], |row| {
+        Ok(IndexedFile {
+            path: row.get(0)?,
+            folder_path: row.get(1)?,
+            title: row.get(2)?,
+            tags: row.get(3)?,
+            mtime_ms: row.get(4)?,
+            size_bytes: row.get(5)?,
+            missing: row.get::<_, i64>(6)? != 0,
+        })
+    })?;
+    rows.collect()
+}
+
+/// 归一化链接文本：统一分隔符、去 `.md` 扩展名、去前导 `./` 和 `/`。
+fn normalize_link_text(text: &str) -> String {
+    let mut t = text.trim().replace('\\', "/");
+    while let Some(rest) = t.strip_prefix("./") {
+        t = rest.to_string();
+    }
+    t = t.trim_start_matches('/').to_string();
+    if t.to_lowercase().ends_with(".md") {
+        t.truncate(t.len() - 3);
+    }
+    t
+}
+
+/// 文件相对其挂载文件夹的路径（不含扩展名），如 `技术/AI/某文章`。
+fn relative_link_key(file: &IndexedFile) -> String {
+    let mut rel = file
+        .path
+        .strip_prefix(&file.folder_path)
+        .unwrap_or(&file.path)
+        .replace('\\', "/");
+    rel = rel.trim_start_matches('/').to_string();
+    if rel.to_lowercase().ends_with(".md") {
+        rel.truncate(rel.len() - 3);
+    }
+    rel
+}
+
+/// 把一个链接文本解析成挂载文件：先按「相对路径」精确匹配，再按标题匹配。
+///
+/// 链接写法有两种：
+///   - `[[file:某文章]]` —— 按标题或路径
+///   - `[[技术/AI/某文章]]` —— 带路径分隔符的裸链接（Obsidian 习惯）
+pub fn resolve_link(
+    conn: &Connection,
+    user_id: &str,
+    text: &str,
+) -> Result<Option<IndexedFile>, String> {
+    let key = normalize_link_text(text);
+    if key.is_empty() {
+        return Ok(None);
+    }
+    let files = list_indexed(conn, user_id).map_err(|e| e.to_string())?;
+    if let Some(f) = files
+        .iter()
+        .find(|f| relative_link_key(f).eq_ignore_ascii_case(&key))
+    {
+        return Ok(Some(f.clone()));
+    }
+    Ok(files
+        .iter()
+        .find(|f| f.title.eq_ignore_ascii_case(&key))
+        .cloned())
+}
+
+/// 从正文里抽出所有 `[[...]]` 的目标：(kind, text)。kind 只有 `file` 会被当成
+/// 文件目标；其余（contact:/note:/裸标题）留给笔记自己的解析逻辑。
+fn extract_link_targets(body: &str) -> Vec<(Option<String>, String)> {
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(rel) = body[cursor..].find("[[") {
+        let start = cursor + rel;
+        let Some(end_rel) = body[start + 2..].find("]]") else {
+            break;
+        };
+        let end = start + 2 + end_rel;
+        let inner = body[start + 2..end].trim().to_string();
+        cursor = end + 2;
+        if inner.is_empty() {
+            continue;
+        }
+        match inner.split_once(':') {
+            Some((kind, rest)) if !rest.trim().is_empty() => {
+                let k = kind.trim().to_lowercase();
+                if k == "file" {
+                    out.push((Some(k), rest.trim().to_string()));
+                }
+            }
+            _ => out.push((None, inner)),
+        }
+    }
+    out
+}
+
+/// 这条链接是否指向 `target` 这个文件。
+fn link_targets_file(kind: Option<&str>, text: &str, target: &IndexedFile) -> bool {
+    let key = normalize_link_text(text);
+    if key.is_empty() {
+        return false;
+    }
+    match kind {
+        Some("file") => {
+            relative_link_key(target).eq_ignore_ascii_case(&key)
+                || target.title.eq_ignore_ascii_case(&key)
+        }
+        None => {
+            // 裸链接只有带路径分隔符时才当作文件链接 —— 否则会和笔记标题撞车。
+            if !(text.contains('/') || text.contains('\\')) {
+                return false;
+            }
+            relative_link_key(target).eq_ignore_ascii_case(&key)
+        }
+        _ => false,
+    }
+}
+
+/// 反向链接：哪些笔记通过 `[[...]]` 指向了这个挂载文件。
+///
+/// 挂载文件不进同步，所以这里的链接关系是**按需算出来的**，不入库 —— 服务器
+/// 上不会看到你本地磁盘的路径，笔记改动后也不会留下过期的关系。
+pub fn backlinks(
+    conn: &Connection,
+    user_id: &str,
+    path: &str,
+) -> Result<Vec<NoteBacklink>, String> {
+    let files = list_indexed(conn, user_id).map_err(|e| e.to_string())?;
+    let Some(target) = files.iter().find(|f| f.path == path) else {
+        return Ok(Vec::new());
+    };
+    let target = target.clone();
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, body, updated_at FROM Note \
+             WHERE user_id = ?1 AND deleted_at IS NULL",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(rusqlite::params![user_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut out: Vec<NoteBacklink> = Vec::new();
+    for row in rows.flatten() {
+        let (note_id, note_title, body, updated_at) = row;
+        let mut hit: Option<String> = None;
+        for line in body.lines() {
+            if !line.contains("[[") {
+                continue;
+            }
+            for (kind, text) in extract_link_targets(line) {
+                if link_targets_file(kind.as_deref(), &text, &target) {
+                    hit = Some(line.trim().to_string());
+                    break;
+                }
+            }
+            if hit.is_some() {
+                break;
+            }
+        }
+        if let Some(snippet) = hit {
+            out.push(NoteBacklink {
+                note_id,
+                note_title,
+                snippet,
+                updated_at,
+            });
+        }
+    }
+    Ok(out)
+}
+
 // ── 内部 ────────────────────────────────────────────────────────────────
 
 fn collect_md_files(
@@ -309,8 +498,7 @@ fn collect_md_files(
 
 /// 最小 frontmatter 解析：`---` 块内的 title: / tags:（行内 [a, b] 或逗号列表）。
 /// 无 frontmatter 时回退到首个 `# 标题`，再回退到文件名。
-fn extract_meta(path: &Path, content: &str) -> (String, String) {
-    let mut title = String::new();
+fn extract_meta(path: &Path, content: &str) -> (String, String) {    let mut title = String::new();
     let mut tags: Vec<String> = Vec::new();
     let mut in_fm = false;
     let mut fm_done = false;
@@ -368,3 +556,78 @@ fn extract_meta(path: &Path, content: &str) -> (String, String) {
 }
 
 use rusqlite::OptionalExtension;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "weavine-mounted-{tag}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn db_with_notes() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_tables(&conn).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE Note (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
+                body TEXT NOT NULL DEFAULT '', archived_at TEXT, created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL, imported_from TEXT, imported_at TEXT, deleted_at TEXT);",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn insert_note(conn: &Connection, id: &str, title: &str, body: &str) {
+        conn.execute(
+            "INSERT INTO Note (id, user_id, title, body, created_at, updated_at) \
+             VALUES (?1, 'u', ?2, ?3, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            rusqlite::params![id, title, body],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn resolves_link_by_relative_path_and_by_title() {
+        let dir = temp_dir("resolve");
+        std::fs::create_dir_all(dir.join("技术/AI")).unwrap();
+        std::fs::write(dir.join("技术/AI/某文章.md"), "# 某文章\n\n正文\n").unwrap();
+        let conn = db_with_notes();
+        mount_folder(&conn, "u", &dir).unwrap();
+
+        let by_path = resolve_link(&conn, "u", "技术/AI/某文章").unwrap();
+        assert!(by_path.is_some(), "相对路径应能解析到文件");
+        let by_title = resolve_link(&conn, "u", "某文章").unwrap();
+        assert!(by_title.is_some(), "标题应能解析到文件");
+        assert!(resolve_link(&conn, "u", "不存在").unwrap().is_none());
+    }
+
+    #[test]
+    fn backlinks_cover_file_links_and_path_links_only() {
+        let dir = temp_dir("backlinks");
+        std::fs::create_dir_all(dir.join("技术/AI")).unwrap();
+        std::fs::write(dir.join("技术/AI/某文章.md"), "# 某文章\n\n正文\n").unwrap();
+        let conn = db_with_notes();
+        mount_folder(&conn, "u", &dir).unwrap();
+        let file = resolve_link(&conn, "u", "技术/AI/某文章").unwrap().unwrap();
+
+        insert_note(&conn, "n1", "显式 file 链接", "见 [[file:某文章]] 了解更多");
+        insert_note(&conn, "n2", "路径裸链接", "见 [[技术/AI/某文章]] 了解更多");
+        insert_note(&conn, "n3", "普通笔记链接", "见 [[某文章]] 了解更多");
+        insert_note(&conn, "n4", "别的文件", "见 [[file:其他文章]] 了解更多");
+
+        let links = backlinks(&conn, "u", &file.path).unwrap();
+        let ids: Vec<&str> = links.iter().map(|l| l.note_id.as_str()).collect();
+        assert_eq!(ids.len(), 2, "只应命中两条指向该文件的链接: {ids:?}");
+        assert!(ids.contains(&"n1"));
+        assert!(ids.contains(&"n2"));
+    }
+}
+

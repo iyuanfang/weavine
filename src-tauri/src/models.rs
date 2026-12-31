@@ -837,3 +837,17 @@ pub struct IndexedFile {
     pub size_bytes: i64,
     pub missing: bool,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolveMountedLinkInput {
+    #[serde(default)]
+    pub user_id: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MountedFileBacklinksInput {
+    #[serde(default)]
+    pub user_id: String,
+    pub path: String,
+}

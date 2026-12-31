@@ -174,7 +174,7 @@ import { useAdapter, isTauri } from '../lib/adapter';
 import { useUserId } from '../lib/auth';
 import { MarkdownView } from '../components/MarkdownView';
 import { NoteBacklinks } from '../components/NoteBacklinks';
-import { resolveNoteLinksFromBody, useNoteTitles } from '../lib/use-note-titles';
+import { resolveNoteLinksFromBody, useMountedFileTitles, useNoteTitles } from '../lib/use-note-titles';
 import { extractWikilinks } from '../lib/markdown';
 import { MarkdownEditor, EditorToolbar } from '../components/MarkdownEditor';
 import { SearchablePicker } from '../components/SearchablePicker';
@@ -401,6 +401,11 @@ export function NoteNew() {
   const rosters = useEntityRosters();
   const userId = useUserId() ?? '';
   const noteTitles = useNoteTitles(userId, true);
+  const mountedFileTitles = useMountedFileTitles(userId, true);
+  const wikiTargets = useMemo(
+    () => [...noteTitles, ...mountedFileTitles],
+    [noteTitles, mountedFileTitles],
+  );
   const [searchParams] = useSearchParams();
   const preContact = searchParams.get('link_contact');
   const preProject = searchParams.get('link_project');
@@ -617,7 +622,7 @@ if ((e.metaKey || e.ctrlKey) && e.key === 'e' && !e.shiftKey && !e.altKey) {
                 <MarkdownEditor
                   ref={newEditorRef}
                   value={body}
-                  wikilinkTitles={() => noteTitles}
+                  wikilinkTitles={() => wikiTargets}
                   hideToolbar={mode === 'split'}
                   onChange={(next) => {
                     if (!title.trim()) {
@@ -672,6 +677,12 @@ export function NoteDetail() {
   const [searchParams] = useSearchParams();
   const [note, setNote] = useState<Note | null | undefined>(undefined);
   const noteTitles = useNoteTitles(userId, Boolean(userId) && Boolean(note));
+  // 挂载文件的标题也进 [[ 补全：笔记可以直接链到文件库里的文件。
+  const mountedFileTitles = useMountedFileTitles(userId, Boolean(userId) && Boolean(note));
+  const wikiTargets = useMemo(
+    () => [...noteTitles, ...mountedFileTitles],
+    [noteTitles, mountedFileTitles],
+  );
   const [mode, setMode] = useState<'edit' | 'preview' | 'split'>('preview');
   const [tocOpen, setTocOpen] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
@@ -1036,7 +1047,7 @@ if ((e.metaKey || e.ctrlKey) && e.key === 'e' && !e.shiftKey && !e.altKey) {
             <div style={{ flex: 1, display: 'flex', minWidth: 0, alignItems: 'stretch' }}>
             {(mode === 'edit' || mode === 'split') && (
               <div className="note-edit__editor" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-                <MarkdownEditor ref={editEditorRef} value={draftBody} wikilinkTitles={() => noteTitles} hideToolbar={mode === 'split'} onChange={setDraftBody} />
+                <MarkdownEditor ref={editEditorRef} value={draftBody} wikilinkTitles={() => wikiTargets} hideToolbar={mode === 'split'} onChange={setDraftBody} />
               </div>
             )}
             {(mode === 'preview' || mode === 'split') && (

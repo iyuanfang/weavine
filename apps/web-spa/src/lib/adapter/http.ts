@@ -594,6 +594,8 @@ export class HttpAdapter implements PRMAdapter {
     rescan: () => Promise.reject(new Error('挂载文件夹仅桌面版可用')),
     search: () => Promise.resolve([]),
     readFile: () => Promise.reject(new Error('挂载文件夹仅桌面版可用')),
+    resolve: () => Promise.resolve(null),
+    backlinks: () => Promise.resolve([]),
   };
 
   settings = {

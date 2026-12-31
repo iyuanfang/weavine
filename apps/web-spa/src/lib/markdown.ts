@@ -12,7 +12,15 @@ import markdownItMultimdTable from 'markdown-it-multimd-table';
 // are only edited from the CodeMirror side).
 import markdownItTaskLists from 'markdown-it-task-lists';
 
-export type WikilinkTarget = 'contact' | 'project' | 'action' | 'event' | 'interaction' | 'note';
+export type WikilinkTarget =
+  | 'contact'
+  | 'project'
+  | 'action'
+  | 'event'
+  | 'interaction'
+  | 'note'
+  /** 挂载文件（桌面专属）：[[file:标题]] 或 [[路径/带斜杠的裸链接]] */
+  | 'file';
 
 // Lowercase + replace whitespace with `-`, strip chars markdown-it can't render
 // in an id attribute. Used both by markdown-it's heading renderer (to set
@@ -65,35 +73,36 @@ md.inline.ruler.after('emphasis', 'wikilink', (state, silent) => {
   if (end < 0) return false;
   const inner = src.slice(start + 2, end);
   // 裸 [[标题]] = 笔记链接（Obsidian 习惯）；[[kind:标题]] 保持typed列表页跳转。
+  // 带路径分隔符的裸链接按挂载文件处理（[[技术/AI/某文章]]），显式写法是
+  // [[file:某文章]]。
   const colon = inner.indexOf(':');
-  const isNoteLink = colon < 1 || inner.slice(0, colon).toLowerCase() === 'note';
   let kind: string;
   let title: string;
-  let href: string;
-  if (isNoteLink) {
-    kind = 'note';
-    title = (colon < 1 ? inner : inner.slice(colon + 1)).trim();
-  } else {
+  if (colon >= 1) {
     kind = inner.slice(0, colon).toLowerCase();
-    if (!['contact', 'project', 'action', 'event', 'interaction', 'note'].includes(kind)) return false;
+    if (!['contact', 'project', 'action', 'event', 'interaction', 'note', 'file'].includes(kind)) return false;
     title = inner.slice(colon + 1).trim();
+  } else {
+    title = inner.trim();
+    kind = title.includes('/') || title.includes('\\') ? 'file' : 'note';
   }
   if (!title || silent) return false;
-  href = kind === 'contact' ? 'contacts'
+  const href = kind === 'contact' ? 'contacts'
     : kind === 'project' ? 'projects'
     : kind === 'action' ? 'actions'
     : kind === 'event' ? 'events'
     : kind === 'note' ? `notes?wiki=${encodeURIComponent(title)}`
+    : kind === 'file' ? `knowledge?wiki=${encodeURIComponent(title)}`
     : 'interactions';
   const token = state.push('wikilink_open', 'a', 1);
   token.attrs = [
-    ['class', 'wikilink'],
+    ['class', kind === 'file' ? 'wikilink wikilink--file' : 'wikilink'],
     ['data-wikilink-kind', kind],
     ['data-wikilink-title', title],
     ['href', `#/${href}`],
   ];
   const text = state.push('text', '', 0);
-  text.content = kind === 'note' ? title : `${kind}:${title}`;
+  text.content = kind === 'note' || kind === 'file' ? title : `${kind}:${title}`;
   state.push('wikilink_close', 'a', -1);
   state.pos = end + 2;
   return true;
@@ -105,7 +114,7 @@ export function renderMarkdown(body: string): string {
 
 export function extractWikilinks(body: string): Array<{ kind: WikilinkTarget; title: string }> {
   const out: Array<{ kind: WikilinkTarget; title: string }> = [];
-  const re = /\[\[(?:(contact|project|action|event|interaction|note):)?([^\]]+?)\]\]/gi;
+  const re = /\[\[(?:(contact|project|action|event|interaction|note|file):)?([^\]]+?)\]\]/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(body))) {
     const kind = (m[1] ? m[1].toLowerCase() : 'note') as WikilinkTarget;

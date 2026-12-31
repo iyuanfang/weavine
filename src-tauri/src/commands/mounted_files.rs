@@ -60,6 +60,26 @@ pub fn search_indexed_files(
     business::mounted_files::search_indexed(&conn, &input.user_id, &input.query).map_err(|e| e.to_string())
 }
 
+/// 把 `[[file:标题]]` / `[[路径/带斜杠]]` 解析成具体的挂载文件。
+#[tauri::command]
+pub fn resolve_mounted_link(
+    db: State<Database>,
+    input: ResolveMountedLinkInput,
+) -> Result<Option<IndexedFile>, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    business::mounted_files::resolve_link(&conn, &input.user_id, &input.text)
+}
+
+/// 反向链接：哪些笔记引用了这个挂载文件。
+#[tauri::command]
+pub fn mounted_file_backlinks(
+    db: State<Database>,
+    input: MountedFileBacklinksInput,
+) -> Result<Vec<NoteBacklink>, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    business::mounted_files::backlinks(&conn, &input.user_id, &input.path)
+}
+
 #[derive(serde::Deserialize)]
 pub struct ReadIndexedInput {
     pub user_id: String,
