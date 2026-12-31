@@ -873,8 +873,16 @@ jobs:
           SSH_KEY: ${{ secrets.WY_SSH_PRIVATE_KEY }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          sed -i -E "s/v[0-9]+\.[0-9]+\.[0-9]+/v${VERSION}/g" apps/landing/src/pages/index.astro
+          # Rewrite BOTH the directory version and the asset file name. The
+          # second rewrite is the one that used to be missing: the page pointed
+          # at `/downloads/v1.9.1/Weavine_1.8.0_aarch64.dmg` — a file name from
+          # three releases earlier — so every macOS/Windows/Linux link on the
+          # landing page 404'd while the Android APK (no version in its name)
+          # worked. The installer names come from tauri.conf.json's version,
+          # so they carry the release version too.
+          sed -i -E "s/v[0-9]+\.[0-9]+\.[0-9]+/v${VERSION}/g; s/Weavine_[0-9]+\.[0-9]+\.[0-9]+_/Weavine_${VERSION}_/g" apps/landing/src/pages/index.astro
           grep -c "v${VERSION}" apps/landing/src/pages/index.astro
+          grep -c "Weavine_${VERSION}_" apps/landing/src/pages/index.astro
           pnpm install --frozen-lockfile --filter landing
           (cd apps/landing && pnpm build)
           test -s apps/landing/dist/index.html

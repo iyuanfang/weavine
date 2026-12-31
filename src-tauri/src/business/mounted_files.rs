@@ -115,13 +115,14 @@ pub fn scan_folder(
     path: &Path,
 ) -> Result<usize, String> {
     let folder_str = path.to_string_lossy().to_string();
-    let mut found: Vec<(String, i64, i64, String, String, String)> = Vec::new(); // path, mtime_ms, size, title, tags_json, content
+    // 只收集路径 + mtime + 大小；正文在 mtime 变化时才读（见下）。
+    let mut found: Vec<(String, i64, i64)> = Vec::new();
     collect_md_files(path, 0, &mut found)?;
 
     let now = now_str();
     let mut indexed = 0usize;
 
-    for (file_path, mtime_ms, size, title, tags_json, content) in &found {
+    for (file_path, mtime_ms, size) in &found {
         let prev: Option<i64> = conn
             .query_row(
                 "SELECT mtime_ms FROM MountedFileIndex WHERE path = ?1 AND user_id = ?2",
@@ -141,6 +142,10 @@ pub fn scan_folder(
             .map_err(|e| e.to_string())?;
             continue;
         }
+        // mtime 变了才读正文 —— 之前每次扫描都把整个库读一遍，挂在几千篇的
+        // 库上就是几十 MB 的重复 IO，自动重扫因此没法做。
+        let content = std::fs::read_to_string(file_path).unwrap_or_default();
+        let (title, tags_json) = extract_meta(Path::new(file_path), &content);
         conn.execute(
             "INSERT INTO MountedFileIndex (path, user_id, folder_path, title, tags, \
              mtime_ms, size_bytes, content_cache, indexed_at, missing) \
@@ -261,7 +266,7 @@ pub fn read_indexed(conn: &Connection, user_id: &str, path: &str) -> Result<Stri
 fn collect_md_files(
     dir: &Path,
     depth: usize,
-    out: &mut Vec<(String, i64, i64, String, String, String)>,
+    out: &mut Vec<(String, i64, i64)>,
 ) -> Result<(), String> {
     if depth > 10 {
         return Ok(());
@@ -295,16 +300,8 @@ fn collect_md_files(
                 .map(|d| d.as_millis() as i64)
                 .unwrap_or(0);
             let size = meta.len() as i64;
-            let content = std::fs::read_to_string(&p).unwrap_or_default();
-            let (title, tags_json) = extract_meta(&p, &content);
-            out.push((
-                p.to_string_lossy().to_string(),
-                mtime_ms,
-                size,
-                title,
-                tags_json,
-                content,
-            ));
+            // 正文不在这读：调用方只在 mtime 变化时才需要它。
+            out.push((p.to_string_lossy().to_string(), mtime_ms, size));
         }
     }
     Ok(())

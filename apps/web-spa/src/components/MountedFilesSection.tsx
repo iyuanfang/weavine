@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { isTauri, useAdapter } from '../lib/adapter';
+import { mdEditorUrl } from '../lib/md-path';
 import { useUserId } from '../lib/auth';
 import {
   type IndexedFile,
@@ -16,6 +18,7 @@ import {
  */
 export function MountedFilesSection() {
   const adapter = useAdapter();
+  const navigate = useNavigate();
   const userId = useUserId() ?? '';
   const [folders, setFolders] = useState<MountedFolderInfo[]>([]);
   const [files, setFiles] = useState<IndexedFile[]>([]);
@@ -97,6 +100,38 @@ export function MountedFilesSection() {
       setError(e instanceof Error ? e.message : String(e));
     }
   };
+
+  /** 用织遇自带的 md 编辑器打开这个文件——原位编辑、原位保存，路径不变。 */
+  const editFile = (f: IndexedFile) => {
+    navigate(mdEditorUrl(f.path));
+  };
+
+  // 外部改动自动进索引：回到页面（focus）时重扫一次。Rust 侧只在 mtime 变化时
+  // 才重读正文，所以这一步只是「走目录 + stat」，不是把整个库再读一遍。
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  const silentRescan = useCallback(async () => {
+    if (!isDesktop) return;
+    try {
+      await adapter.mountedFiles.rescan(userId);
+      await reloadRef.current();
+    } catch {
+      // 静默失败：手动「重新扫描」仍然可用
+    }
+  }, [adapter, userId, isDesktop]);
+
+  useEffect(() => {
+    if (folders.length === 0) return;
+    const t = window.setTimeout(() => void silentRescan(), 400);
+    return () => window.clearTimeout(t);
+  }, [folders.length, silentRescan]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    const onFocus = () => void silentRescan();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [isDesktop, silentRescan]);
 
   if (!isDesktop) return null;
 
@@ -191,6 +226,16 @@ export function MountedFilesSection() {
                     )}
                   </span>
                   {f.missing && <span style={{ color: 'var(--danger, #dc2626)', fontSize: 12 }}>文件已消失</span>}
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '2px 8px', fontSize: 12 }}
+                    onClick={() => editFile(f)}
+                    disabled={Boolean(f.missing)}
+                    title={`用编辑器打开 ${f.path}`}
+                  >
+                    编辑
+                  </button>
                 </div>
               );
             })}
@@ -220,15 +265,28 @@ export function MountedFilesSection() {
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12, gap: 8 }}>
               <strong style={{ wordBreak: 'break-all' }}>{reader.title}</strong>
-              <button
-                type="button"
-                onClick={() => setReader(null)}
-                style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer' }}
-              >
-                ✕
-              </button>
+              <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setReader(null);
+                    navigate(mdEditorUrl(reader.path));
+                  }}
+                  title="用编辑器打开，原位保存"
+                >
+                  编辑
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReader(null)}
+                  style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer' }}
+                >
+                  ✕
+                </button>
+              </span>
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-muted, #6b7280)', wordBreak: 'break-all', marginBottom: 12 }}>
               {reader.path}
