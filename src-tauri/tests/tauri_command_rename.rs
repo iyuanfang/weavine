@@ -272,3 +272,74 @@ fn list_events_list_interactions_list_reminders_accept_snake_case() {
         json!({ "user_id": "local-default", "include_dismissed": null }),
     );
 }
+
+/// Regression for the v1.9.4 report: the knowledge page's mounted-files section
+/// invokes `list_mounted_folders` / `rescan_mounted_folders` with
+/// `{ user_id }` and got "invalid args `userId` ... missing required key
+/// userId" because neither command declared `rename_all = "snake_case"`.
+#[test]
+fn mounted_folder_commands_accept_snake_case_user_id() {
+    let db = fresh_db();
+    let app = tauri::test::mock_builder()
+        .manage(db)
+        .invoke_handler(tauri::generate_handler![
+            weavine_lib::commands::mounted_files::list_mounted_folders,
+            weavine_lib::commands::mounted_files::rescan_mounted_folders,
+        ])
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .expect("build mock app");
+
+    let _window = tauri::WebviewWindowBuilder::new(
+        &app,
+        "main",
+        tauri::WebviewUrl::App("about:blank".into()),
+    )
+    .build()
+    .expect("build webview window");
+
+    // Exact payloads web-spa's mountedFiles adapter sends.
+    assert_snake_case_accepted(
+        &app,
+        "list_mounted_folders",
+        json!({ "user_id": "local-default" }),
+    );
+    assert_snake_case_accepted(
+        &app,
+        "rescan_mounted_folders",
+        json!({ "user_id": "local-default" }),
+    );
+}
+
+/// Same bug class: web-spa invokes these with `{ media_id }`.
+#[test]
+fn media_commands_accept_snake_case_media_id() {
+    let db = fresh_db();
+    let app = tauri::test::mock_builder()
+        .manage(db)
+        .invoke_handler(tauri::generate_handler![
+            weavine_lib::commands::media::get_media_data_url,
+            weavine_lib::commands::media::delete_media,
+        ])
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .expect("build mock app");
+
+    let _window = tauri::WebviewWindowBuilder::new(
+        &app,
+        "main",
+        tauri::WebviewUrl::App("about:blank".into()),
+    )
+    .build()
+    .expect("build webview window");
+
+    // Unknown ids are fine — the point is that the argument is accepted.
+    assert_snake_case_accepted(
+        &app,
+        "get_media_data_url",
+        json!({ "media_id": "missing-id" }),
+    );
+    assert_snake_case_accepted(
+        &app,
+        "delete_media",
+        json!({ "media_id": "missing-id" }),
+    );
+}

@@ -16,7 +16,9 @@ pub fn check_voice_model() -> voice_local::ModelStatus {
     voice_local::model_status()
 }
 
-#[tauri::command]
+// web-spa invokes this with `{ pcm_base64 }` (snake_case) — see AGENTS.md
+// "Tauri command naming"; without rename_all Tauri 2 expects `pcmBase64`.
+#[tauri::command(rename_all = "snake_case")]
 pub fn recognize_voice_local(pcm_base64: String) -> Result<LocalRecognizeResult, String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(pcm_base64.as_bytes())

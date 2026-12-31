@@ -432,7 +432,9 @@ pub fn list_media_by_owner(
     Ok(out)
 }
 
-#[tauri::command]
+// web-spa invokes these with `{ media_id }` (snake_case) — see AGENTS.md
+// "Tauri command naming"; without rename_all Tauri 2 expects `mediaId`.
+#[tauri::command(rename_all = "snake_case")]
 pub fn get_media_data_url(
     db: tauri::State<Database>,
     media_id: String,
@@ -456,7 +458,7 @@ pub fn get_media_data_url(
     )))
 }
 
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 pub fn delete_media(
     db: tauri::State<Database>,
     media_id: String,

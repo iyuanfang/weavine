@@ -30,7 +30,11 @@ pub fn unmount_folder(db: State<Database>, input: UnmountFolderInput) -> Result<
     business::mounted_files::unmount_folder(&conn, &input.user_id, &input.path)
 }
 
-#[tauri::command]
+// `user_id` is a snake_case JS arg key (`{ user_id }`); Tauri 2 defaults to
+// camelCase (`userId`) unless `rename_all = "snake_case"` is declared — see
+// AGENTS.md "Tauri command naming". Without this the desktop build fails at
+// runtime with `invalid args userId ... missing required key userId`.
+#[tauri::command(rename_all = "snake_case")]
 pub fn list_mounted_folders(
     db: State<Database>,
     user_id: String,
@@ -39,7 +43,7 @@ pub fn list_mounted_folders(
     business::mounted_files::list_folders(&conn, &user_id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 pub fn rescan_mounted_folders(db: State<Database>, user_id: String) -> Result<usize, String> {
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     business::mounted_files::rescan_all(&conn, &user_id)
