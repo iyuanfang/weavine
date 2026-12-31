@@ -147,6 +147,14 @@ export function NotesList() {
           )}
           <button
             type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate('/notes/graph')}
+            title="全局笔记图谱：[[双向链接]] 关系"
+          >
+            🕸️ 图谱
+          </button>
+          <button
+            type="button"
             className="btn btn-primary"
             onClick={() => navigate('/notes/new')}
           >

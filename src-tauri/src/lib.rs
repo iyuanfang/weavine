@@ -478,6 +478,7 @@ pub fn run() {
             knowledge::export_knowledge_md_tree,
             knowledge::take_knowledge_share,
             commands::graph::entity_graph,
+            commands::graph::notes_graph,
             voice::recognize_voice,
             #[cfg(feature = "voice-local")]
             commands::voice_local::check_voice_model,

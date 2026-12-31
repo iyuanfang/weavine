@@ -53,6 +53,7 @@ import type {
   Note,
   NoteBacklink,
   NoteEntityLink,
+  NotesGraphResponse,
   PRMAdapter,
   Project,
   ProjectContactWithContact,
@@ -419,6 +420,8 @@ export class HttpAdapter implements PRMAdapter {
         'GET',
         `/api/entities/${entity_type}/${entity_id}/graph`,
       ),
+    notes: (_user_id: string): Promise<NotesGraphResponse> =>
+      request<NotesGraphResponse>(this.baseUrl, 'GET', '/api/graph/notes'),
   };
 
   reminders = {

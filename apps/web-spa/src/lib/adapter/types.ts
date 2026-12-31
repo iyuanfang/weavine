@@ -113,6 +113,33 @@ export interface EntityGraphResponse {
   edges: EntityGraphEdge[];
 }
 
+// ──────────────────────────────────────────────
+// 笔记全局图谱（Obsidian 式 graph view）
+// ──────────────────────────────────────────────
+
+export type NotesGraphNodeType = 'note' | 'file';
+
+export interface NotesGraphNode {
+  id: string;
+  entity_type: NotesGraphNodeType;
+  label: string;
+  /** 文件节点的相对路径（挂载文件夹内） */
+  subtitle?: string | null;
+}
+
+export interface NotesGraphEdge {
+  from_type: NotesGraphNodeType;
+  from_id: string;
+  to_type: NotesGraphNodeType;
+  to_id: string;
+  relation: string;
+}
+
+export interface NotesGraphResponse {
+  nodes: NotesGraphNode[];
+  edges: NotesGraphEdge[];
+}
+
 export interface Interaction {
   id: string;
   user_id: string;
@@ -727,6 +754,8 @@ export interface PRMAdapter {
 
   graph: {
     get(entity_type: EntityGraphNodeType, entity_id: string): Promise<EntityGraphResponse>;
+    /** 全局笔记图谱：全部笔记 + 挂载文件（桌面）的 `[[...]]` 链接图。 */
+    notes(user_id: string): Promise<NotesGraphResponse>;
   };
 
   tags: {

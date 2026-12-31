@@ -125,6 +125,7 @@ async fn main() {
         .route("/api/knowledge/extract", post(handlers::knowledge::extract))
         .route("/api/knowledge/:id", get(handlers::knowledge::get).put(handlers::knowledge::update).delete(handlers::knowledge::delete))
         .route("/api/entities/:entity_type/:entity_id/graph", get(handlers::graph::entity_graph))
+        .route("/api/graph/notes", get(handlers::graph::notes_graph))
         // Sharing (per-item links + anonymous event RSVP; public page at /s/:token)
         .route("/api/share", post(handlers::share::create))
         .route("/api/share/:token", delete(handlers::share::revoke).put(handlers::share::refresh))

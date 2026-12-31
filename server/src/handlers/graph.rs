@@ -752,3 +752,182 @@ async fn expand_tag(
     // /api/tags/:id/contacts.
     Ok(())
 }
+
+// ── 笔记全局图谱（web 版：只有笔记，挂载文件是桌面本地的）──────────────────
+
+#[derive(Debug, Serialize)]
+pub struct NotesGraphNode {
+    pub id: String,
+    pub entity_type: &'static str,
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NotesGraphEdge {
+    pub from_type: String,
+    pub from_id: String,
+    pub to_type: String,
+    pub to_id: String,
+    pub relation: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NotesGraphResponse {
+    pub nodes: Vec<NotesGraphNode>,
+    pub edges: Vec<NotesGraphEdge>,
+}
+
+const WIKILINK_KINDS: &[&str] = &[
+    "contact", "project", "action", "event", "interaction", "note", "file",
+];
+
+/// 与桌面端 `business::graph::extract_wikilinks` 保持同一套规则。
+fn extract_wikilinks(body: &str) -> Vec<(Option<String>, String)> {
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(rel) = body[cursor..].find("[[") {
+        let start = cursor + rel;
+        let Some(end_rel) = body[start + 2..].find("]]") else {
+            break;
+        };
+        let end = start + 2 + end_rel;
+        let inner = body[start + 2..end].trim().to_string();
+        cursor = end + 2;
+        if inner.is_empty() {
+            continue;
+        }
+        if let Some((kind, rest)) = inner.split_once(':') {
+            let k = kind.trim().to_lowercase();
+            let rest = rest.trim();
+            if !rest.is_empty() && WIKILINK_KINDS.contains(&k.as_str()) {
+                out.push((Some(k), rest.to_string()));
+            }
+        } else {
+            out.push((None, inner));
+        }
+    }
+    out
+}
+
+/// 从 (id, title, body) 列表构造图谱。纯函数，单测直接喂数据。
+fn build_notes_graph(notes: &[(String, String, String)]) -> NotesGraphResponse {
+    use std::collections::HashMap;
+    let mut by_title: HashMap<String, String> = HashMap::new();
+    for (id, title, _) in notes {
+        let key = title.trim().to_lowercase();
+        if !key.is_empty() {
+            by_title.entry(key).or_insert_with(|| id.clone());
+        }
+    }
+
+    let mut nodes: Vec<NotesGraphNode> = notes
+        .iter()
+        .map(|(id, title, _)| {
+            let label = title.trim();
+            NotesGraphNode {
+                id: id.clone(),
+                entity_type: "note",
+                label: if label.is_empty() { "(untitled)".to_string() } else { label.to_string() },
+                subtitle: None,
+            }
+        })
+        .collect();
+
+    let mut edges: Vec<NotesGraphEdge> = Vec::new();
+    let mut seen: HashSet<(String, String, String, String)> = HashSet::new();
+    for (id, _, body) in notes {
+        for (kind, text) in extract_wikilinks(body) {
+            let target = match kind.as_deref() {
+                Some("note") => by_title.get(&text.trim().to_lowercase()),
+                // 挂载文件只在桌面端存在；web 上 file: 链接解析不到，跳过。
+                Some("file") => None,
+                None => {
+                    if text.contains('/') || text.contains('\\') {
+                        None
+                    } else {
+                        by_title.get(&text.trim().to_lowercase())
+                    }
+                }
+                _ => None,
+            };
+            let Some(target) = target else { continue };
+            if target == id {
+                continue;
+            }
+            let key = (
+                "note".to_string(),
+                id.clone(),
+                "note".to_string(),
+                target.clone(),
+            );
+            if !seen.insert(key) {
+                continue;
+            }
+            edges.push(NotesGraphEdge {
+                from_type: "note".to_string(),
+                from_id: id.clone(),
+                to_type: "note".to_string(),
+                to_id: target.clone(),
+                relation: "wikilink".to_string(),
+            });
+        }
+    }
+    // 保持节点列表稳定（按 id 排序），前端布局的初始位置才可复现。
+    nodes.sort_by(|a, b| a.id.cmp(&b.id));
+
+    NotesGraphResponse { nodes, edges }
+}
+
+pub async fn notes_graph(
+    headers: HeaderMap,
+    State(pool): State<Arc<PgPool>>,
+) -> Result<Json<NotesGraphResponse>, (StatusCode, String)> {
+    let user_id = extract_auth(&headers, pool.as_ref()).await?;
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT id, title, body FROM note \
+         WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL",
+    )
+    .bind(&user_id)
+    .fetch_all(&*pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("query: {e}")))?;
+    Ok(Json(build_notes_graph(&rows)))
+}
+
+#[cfg(test)]
+mod notes_graph_tests {
+    use super::*;
+
+    #[test]
+    fn wikilinks_resolve_to_note_edges_and_skip_non_notes() {
+        let notes = vec![
+            ("a".to_string(), "Alpha".to_string(), "见 [[Beta]] 和 [[note:Gamma]]".to_string()),
+            ("b".to_string(), "Beta".to_string(), "回链 [[Alpha]]、[[file:x]]、[[contact:某人]]".to_string()),
+            ("c".to_string(), "Gamma".to_string(), "无链接".to_string()),
+        ];
+        let g = build_notes_graph(&notes);
+        assert_eq!(g.nodes.len(), 3);
+        let pairs: Vec<(&str, &str)> = g
+            .edges
+            .iter()
+            .map(|e| (e.from_id.as_str(), e.to_id.as_str()))
+            .collect();
+        assert!(pairs.contains(&("a", "b")));
+        assert!(pairs.contains(&("a", "c")));
+        assert!(pairs.contains(&("b", "a")));
+        assert_eq!(g.edges.len(), 3, "file:/contact: 链接不应生成边: {pairs:?}");
+    }
+
+    #[test]
+    fn self_links_and_duplicates_are_dropped() {
+        let notes = vec![(
+            "a".to_string(),
+            "Alpha".to_string(),
+            "[[Alpha]] [[Alpha]]".to_string(),
+        )];
+        let g = build_notes_graph(&notes);
+        assert!(g.edges.is_empty());
+    }
+}

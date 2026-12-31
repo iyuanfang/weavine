@@ -809,6 +809,12 @@ pub struct EntityGraphInput {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotesGraphInput {
+    #[serde(default)]
+    pub user_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NoteBacklink {
     pub note_id: String,
     pub note_title: String,

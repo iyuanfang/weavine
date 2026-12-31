@@ -64,6 +64,7 @@ import type {
   Note,
   NoteBacklink,
   NoteEntityLink,
+  NotesGraphResponse,
   PRMAdapter,
   Project,
   ProjectContactWithContact,
@@ -617,6 +618,10 @@ export class TauriAdapter implements PRMAdapter {
       return invoke<EntityGraphResponse>('entity_graph', {
         input: { user_id, entity_type, entity_id },
       });
+    },
+    notes: async (_user_id: string): Promise<NotesGraphResponse> => {
+      const user_id = await this.userIdReady;
+      return invoke<NotesGraphResponse>('notes_graph', { input: { user_id } });
     },
   };
 

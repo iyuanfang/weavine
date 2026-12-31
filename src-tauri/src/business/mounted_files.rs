@@ -264,7 +264,7 @@ pub fn read_indexed(conn: &Connection, user_id: &str, path: &str) -> Result<Stri
 // ── 双向链接（笔记 ↔ 挂载文件）─────────────────────────────────────────────
 
 /// 索引里所有可用的文件（missing 的不参与）。
-fn list_indexed(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<IndexedFile>> {
+pub(crate) fn list_indexed(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<IndexedFile>> {
     let mut stmt = conn.prepare(
         "SELECT path, folder_path, title, tags, mtime_ms, size_bytes, missing \
          FROM MountedFileIndex WHERE user_id = ?1 AND missing = 0 ORDER BY mtime_ms DESC",
@@ -283,8 +283,34 @@ fn list_indexed(conn: &Connection, user_id: &str) -> rusqlite::Result<Vec<Indexe
     rows.collect()
 }
 
+/// 索引文件 + 正文缓存 —— 全局图谱要解析文件正文里的 `[[...]]`。
+pub(crate) fn list_indexed_with_content(
+    conn: &Connection,
+    user_id: &str,
+) -> rusqlite::Result<Vec<(IndexedFile, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT path, folder_path, title, tags, mtime_ms, size_bytes, missing, content_cache \
+         FROM MountedFileIndex WHERE user_id = ?1 AND missing = 0 ORDER BY mtime_ms DESC",
+    )?;
+    let rows = stmt.query_map(rusqlite::params![user_id], |row| {
+        Ok((
+            IndexedFile {
+                path: row.get(0)?,
+                folder_path: row.get(1)?,
+                title: row.get(2)?,
+                tags: row.get(3)?,
+                mtime_ms: row.get(4)?,
+                size_bytes: row.get(5)?,
+                missing: row.get::<_, i64>(6)? != 0,
+            },
+            row.get::<_, String>(7)?,
+        ))
+    })?;
+    rows.collect()
+}
+
 /// 归一化链接文本：统一分隔符、去 `.md` 扩展名、去前导 `./` 和 `/`。
-fn normalize_link_text(text: &str) -> String {
+pub(crate) fn normalize_link_text(text: &str) -> String {
     let mut t = text.trim().replace('\\', "/");
     while let Some(rest) = t.strip_prefix("./") {
         t = rest.to_string();
@@ -297,7 +323,7 @@ fn normalize_link_text(text: &str) -> String {
 }
 
 /// 文件相对其挂载文件夹的路径（不含扩展名），如 `技术/AI/某文章`。
-fn relative_link_key(file: &IndexedFile) -> String {
+pub(crate) fn relative_link_key(file: &IndexedFile) -> String {
     let mut rel = file
         .path
         .strip_prefix(&file.folder_path)

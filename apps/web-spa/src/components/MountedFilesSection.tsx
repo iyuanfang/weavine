@@ -146,13 +146,16 @@ export function MountedFilesSection() {
     if (!target) return;
     const key = `${openTarget ? 'open' : 'wiki'}:${target}`;
     if (handledTarget.current === key) return;
-    handledTarget.current = key;
     let cancelled = false;
     (async () => {
       try {
-        const file = openTarget
+        // `?open=<path>` 是全局图谱点文件节点过来的，路径一定是索引里的精确
+        // 路径；第一次渲染时文件列表还没加载完，等列表到了再匹配。
+        let file = openTarget
           ? files.find((f) => f.path === openTarget) ?? null
           : await adapter.mountedFiles.resolve(userId, target);
+        if (openTarget && !file && files.length === 0) return;
+        handledTarget.current = key;
         if (cancelled || !file) return;
         const text = await adapter.mountedFiles.readFile(userId, file.path);
         if (cancelled) return;

@@ -38,6 +38,7 @@ import { SettingsPage } from './routes/Settings';
 import { ApiKeysPage } from './routes/ApiKeys';
 import ArchivePage from './routes/Archive';
 import { NotesList } from './routes/NotesList';
+import { NotesGraphPage } from './routes/NotesGraph';
 import { Knowledge } from './routes/Knowledge';
 import { NoteNew, NoteDetail } from './routes/NoteDetail';
 import { MdEditor } from './routes/MdEditor';
@@ -95,6 +96,7 @@ export const routes: AppRoute[] = [
   { path: '/archive', Component: ArchivePage, label: 'Archive' },
   { path: '/notes', Component: NotesList, label: 'Notes' },
   { path: '/notes/new', Component: NoteNew, label: 'NoteNew' },
+  { path: '/notes/graph', Component: NotesGraphPage, label: 'NotesGraph' },
   { path: '/notes/:id', Component: NoteDetail, label: 'NoteDetail' },
   { path: '/knowledge', Component: Knowledge, label: 'Knowledge' },
   { path: '/md-editor', Component: MdEditor, label: 'MdEditor' },

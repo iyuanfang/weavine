@@ -602,3 +602,281 @@ fn expand_tag(
 
     Ok(())
 }
+
+// ── 笔记全局图谱（Obsidian 式 graph view）────────────────────────────────────
+//
+// 节点 = 全部笔记 + 挂载文件（桌面专属），边 = 正文里的 `[[...]]` 链接。
+// 和挂载文件的反向链接一样，这里的关系是**按需从正文解析出来的**，不写入
+// NoteEntity —— 挂载文件不进同步，磁盘路径不该被上传；而 NoteEntity 的
+// entity_type CHECK 目前也不包含 'note'，所以 wiki 链接本来就没有落库。
+
+#[derive(Debug, Serialize)]
+pub struct NotesGraphNode {
+    pub id: String,
+    pub entity_type: &'static str,
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NotesGraphEdge {
+    pub from_type: String,
+    pub from_id: String,
+    pub to_type: String,
+    pub to_id: String,
+    pub relation: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NotesGraphResponse {
+    pub nodes: Vec<NotesGraphNode>,
+    pub edges: Vec<NotesGraphEdge>,
+}
+
+/// `[[kind:target]]` 的 kind 白名单 —— 与前端 markdown.ts 的 wikilink 规则一致。
+const WIKILINK_KINDS: &[&str] = &[
+    "contact", "project", "action", "event", "interaction", "note", "file",
+];
+
+/// 从正文里抽出 `[[target]]` / `[[kind:target]]`。
+///
+/// 未识别的 `[[foo:bar]]` 直接忽略：前端的 markdown-it 规则也会判它无效，
+/// 不做成链接，图谱保持一致。
+fn extract_wikilinks(body: &str) -> Vec<(Option<String>, String)> {
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    while let Some(rel) = body[cursor..].find("[[") {
+        let start = cursor + rel;
+        let Some(end_rel) = body[start + 2..].find("]]") else {
+            break;
+        };
+        let end = start + 2 + end_rel;
+        let inner = body[start + 2..end].trim().to_string();
+        cursor = end + 2;
+        if inner.is_empty() {
+            continue;
+        }
+        if let Some((kind, rest)) = inner.split_once(':') {
+            let k = kind.trim().to_lowercase();
+            let rest = rest.trim();
+            if !rest.is_empty() && WIKILINK_KINDS.contains(&k.as_str()) {
+                out.push((Some(k), rest.to_string()));
+            }
+        } else {
+            out.push((None, inner));
+        }
+    }
+    out
+}
+
+fn lower(s: &str) -> String {
+    s.trim().to_lowercase()
+}
+
+/// 全局笔记图谱：所有笔记 + 挂载文件作节点，`[[...]]` 作边。
+pub fn notes_graph(conn: &Connection, user_id: &str) -> rusqlite::Result<NotesGraphResponse> {
+    // 1. 笔记
+    let notes: Vec<(String, String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, title, body FROM \"Note\" \
+             WHERE user_id = ?1 AND deleted_at IS NULL AND archived_at IS NULL",
+        )?;
+        let rows = stmt
+            .query_map(params![user_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            })?
+            .filter_map(|r| r.ok())
+            .collect();
+        rows
+    };
+
+    // 2. 挂载文件（桌面专属；表可能还没建）
+    let _ = crate::business::mounted_files::ensure_tables(conn);
+    let files: Vec<(crate::models::IndexedFile, String)> =
+        crate::business::mounted_files::list_indexed_with_content(conn, user_id)
+            .unwrap_or_default();
+
+    // 查找表：标题 → 目标。标题重复时先到先得。
+    let mut note_by_title: std::collections::HashMap<String, String> = Default::default();
+    for (id, title, _) in &notes {
+        let key = lower(title);
+        if key.is_empty() {
+            continue;
+        }
+        note_by_title.entry(key).or_insert_with(|| id.clone());
+    }
+    let mut file_by_title: std::collections::HashMap<String, String> = Default::default();
+    let mut file_by_path: std::collections::HashMap<String, String> = Default::default();
+    for (f, _) in &files {
+        let title_key = lower(&f.title);
+        if !title_key.is_empty() {
+            file_by_title.entry(title_key).or_insert_with(|| f.path.clone());
+        }
+        let path_key = lower(&crate::business::mounted_files::relative_link_key(f));
+        if !path_key.is_empty() {
+            file_by_path.entry(path_key).or_insert_with(|| f.path.clone());
+        }
+    }
+
+    // 解析一条 wikilink → (entity_type, id)。越界/未知一律 None。
+    let resolve = |kind: Option<&str>, text: &str| -> Option<(&'static str, String)> {
+        match kind {
+            Some("note") => note_by_title.get(&lower(text)).map(|id| ("note", id.clone())),
+            Some("file") => {
+                let key = lower(&crate::business::mounted_files::normalize_link_text(text));
+                file_by_path
+                    .get(&key)
+                    .or_else(|| file_by_title.get(&lower(text)))
+                    .map(|p| ("file", p.clone()))
+            }
+            None => {
+                if text.contains('/') || text.contains('\\') {
+                    let key = lower(&crate::business::mounted_files::normalize_link_text(text));
+                    file_by_path.get(&key).map(|p| ("file", p.clone()))
+                } else {
+                    // 先笔记后文件 —— 与 markdown 渲染的「裸 [[标题]] 是笔记链接」一致。
+                    note_by_title
+                        .get(&lower(text))
+                        .map(|id| ("note", id.clone()))
+                        .or_else(|| file_by_title.get(&lower(text)).map(|p| ("file", p.clone())))
+                }
+            }
+            _ => None,
+        }
+    };
+
+    let mut nodes: Vec<NotesGraphNode> = Vec::new();
+    for (id, title, _) in &notes {
+        nodes.push(NotesGraphNode {
+            id: id.clone(),
+            entity_type: "note",
+            label: label_or(Some(title.clone()), "(untitled)"),
+            subtitle: None,
+        });
+    }
+    for (f, _) in &files {
+        nodes.push(NotesGraphNode {
+            id: f.path.clone(),
+            entity_type: "file",
+            label: f.title.clone(),
+            subtitle: Some(crate::business::mounted_files::relative_link_key(f)),
+        });
+    }
+
+    let mut edges: Vec<NotesGraphEdge> = Vec::new();
+    let mut seen: std::collections::HashSet<(String, String, String, String)> = Default::default();
+
+    let mut add_edges = |from_type: &'static str, from_id: &str, body: &str| {
+        for (kind, text) in extract_wikilinks(body) {
+            let Some((to_type, to_id)) = resolve(kind.as_deref(), &text) else {
+                continue;
+            };
+            if to_type == from_type && to_id == from_id {
+                continue; // 自引用不入图
+            }
+            let key = (
+                from_type.to_string(),
+                from_id.to_string(),
+                to_type.to_string(),
+                to_id.clone(),
+            );
+            if !seen.insert(key) {
+                continue;
+            }
+            edges.push(NotesGraphEdge {
+                from_type: from_type.to_string(),
+                from_id: from_id.to_string(),
+                to_type: to_type.to_string(),
+                to_id,
+                relation: "wikilink".to_string(),
+            });
+        }
+    };
+
+    for (id, _, body) in &notes {
+        add_edges("note", id, body);
+    }
+    for (f, content) in &files {
+        if !content.is_empty() {
+            add_edges("file", &f.path, content);
+        }
+    }
+
+    Ok(NotesGraphResponse { nodes, edges })
+}
+
+#[cfg(test)]
+mod notes_graph_tests {
+    use super::*;
+
+    fn db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE Note (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
+                body TEXT NOT NULL DEFAULT '', archived_at TEXT, created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL, deleted_at TEXT);
+             CREATE TABLE MountedFolder (
+                path TEXT PRIMARY KEY, user_id TEXT NOT NULL, added_at TEXT NOT NULL, last_scan_at TEXT);
+             CREATE TABLE MountedFileIndex (
+                path TEXT PRIMARY KEY, user_id TEXT NOT NULL, folder_path TEXT NOT NULL,
+                title TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', mtime_ms INTEGER NOT NULL,
+                size_bytes INTEGER NOT NULL, content_cache TEXT NOT NULL DEFAULT '',
+                indexed_at TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0);",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn add_note(conn: &Connection, id: &str, title: &str, body: &str) {
+        conn.execute(
+            "INSERT INTO Note (id, user_id, title, body, created_at, updated_at) \
+             VALUES (?1, 'u', ?2, ?3, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+            rusqlite::params![id, title, body],
+        )
+        .unwrap();
+    }
+
+    fn add_file(conn: &Connection, path: &str, title: &str, content: &str) {
+        conn.execute(
+            "INSERT INTO MountedFileIndex (path, user_id, folder_path, title, mtime_ms, size_bytes, content_cache, indexed_at) \
+             VALUES (?1, 'u', 'C:/vault', ?2, 1, 1, ?3, '2026-01-01T00:00:00.000Z')",
+            rusqlite::params![path, title, content],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn notes_graph_links_notes_and_mounted_files() {
+        let conn = db();
+        add_note(&conn, "a", "Alpha", "见 [[Beta]] 和 [[file:某文章]]");
+        add_note(&conn, "b", "Beta", "回链 [[Alpha]]、[[file:不存在]]、[[contact:某人]]");
+        add_note(&conn, "c", "Gamma", "无链接");
+        add_file(&conn, "C:/vault/技术/某文章.md", "某文章", "回链 [[Alpha]]");
+
+        let g = notes_graph(&conn, "u").unwrap();
+        assert_eq!(g.nodes.len(), 4, "3 notes + 1 file");
+        let pairs: Vec<(String, String, String, String)> = g
+            .edges
+            .iter()
+            .map(|e| (e.from_type.clone(), e.from_id.clone(), e.to_type.clone(), e.to_id.clone()))
+            .collect();
+        assert!(pairs.contains(&("note".into(), "a".into(), "note".into(), "b".into())));
+        assert!(pairs.contains(&("note".into(), "a".into(), "file".into(), "C:/vault/技术/某文章.md".into())));
+        assert!(pairs.contains(&("note".into(), "b".into(), "note".into(), "a".into())));
+        assert!(pairs.contains(&("file".into(), "C:/vault/技术/某文章.md".into(), "note".into(), "a".into())));
+        assert_eq!(g.edges.len(), 4, "contact/file:不存在 不应生成边: {pairs:?}");
+    }
+
+    #[test]
+    fn notes_graph_skips_self_links_and_duplicates() {
+        let conn = db();
+        add_note(&conn, "a", "Alpha", "[[Alpha]] [[Beta]] [[Beta]]");
+        add_note(&conn, "b", "Beta", "");
+        let g = notes_graph(&conn, "u").unwrap();
+        assert_eq!(g.edges.len(), 1);
+        assert_eq!(g.edges[0].from_id, "a");
+        assert_eq!(g.edges[0].to_id, "b");
+    }
+}
