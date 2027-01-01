@@ -66,14 +66,58 @@ pub struct KnowledgeCorrectInput {
 }
 
 impl WeavineMcpServer {
+    /// Search across the whole knowledge base: cloud notes + collected links
+    /// (via `/api/hub`) **and** the locally mounted files when a local index is
+    /// configured. One tool, one result list — an agent should not have to know
+    /// that some knowledge lives on the server and some on this machine.
     #[tracing::instrument(skip_all, fields(tool = stringify!(knowledge_search)))]
-    pub async fn knowledge_search(&self, input: KnowledgeSearchInput) -> McpResult<serde_json::Value> {
+    pub async fn knowledge_search(
+        &self,
+        input: KnowledgeSearchInput,
+        local_db: Option<&str>,
+    ) -> McpResult<serde_json::Value> {
         let mut pairs: Vec<(&str, String)> = Vec::new();
         if let Some(q) = input.query.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             pairs.push(("query", q.to_string()));
         }
         let refs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        self.client.get("/api/hub", &refs, api!()).await
+        let cloud = self.client.get("/api/hub", &refs, api!()).await?;
+
+        let mut items: Vec<serde_json::Value> = match cloud {
+            serde_json::Value::Array(a) => a,
+            other => vec![other],
+        };
+
+        if let Some(db) = local_db {
+            let query = input.query.clone().unwrap_or_default();
+            if let Ok(local) = crate::tools::mounted_files::search(
+                db,
+                crate::tools::mounted_files::MountedSearchInput { query },
+            ) {
+                if let Some(files) = local.as_array() {
+                    for f in files {
+                        let path = f.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                        let title = f.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                        let mtime = f.get("mtime_ms").and_then(|v| v.as_i64()).unwrap_or(0);
+                        let updated_at = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(mtime)
+                            .map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+                            .unwrap_or_default();
+                        items.push(serde_json::json!({
+                            "kind": "file",
+                            "id": path,
+                            "title": title,
+                            "snippet": "",
+                            "url": null,
+                            "tags": f.get("tags").cloned().unwrap_or(serde_json::json!("[]")),
+                            "subtitle": path,
+                            "updated_at": updated_at,
+                        }));
+                    }
+                }
+            }
+        }
+
+        Ok(serde_json::Value::Array(items))
     }
 
     #[tracing::instrument(skip_all, fields(tool = stringify!(knowledge_read)))]

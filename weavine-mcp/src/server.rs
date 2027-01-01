@@ -652,7 +652,8 @@ impl WeavineMcpServer {
             }
             "knowledge_search" => {
                 let input: crate::tools::knowledge::KnowledgeSearchInput = Self::parse(args)?;
-                self.knowledge_search(input).await?
+                let local_db = self.cfg.local_db.as_deref();
+                self.knowledge_search(input, local_db).await?
             }
             "knowledge_read" => {
                 let input: crate::tools::knowledge::KnowledgeReadInput = Self::parse(args)?;
