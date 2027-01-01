@@ -415,11 +415,52 @@ pub async fn hub(
     Query(q): Query<HubQuery>,
 ) -> Result<Json<Vec<weavine_lib::models::HubItem>>, (StatusCode, String)> {
     let user_id = extract_auth(&headers, pool.as_ref()).await?;
-    let like = q
-        .query
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("%{s}%"));
+    let query = q.query.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let like = query.as_ref().map(|s| format!("%{s}%"));
+
+    // Two arms, fused with RRF (same shape as the desktop hub):
+    //   A. ILIKE substring match — catches short Chinese needles (2 chars).
+    //   B. pg_trgm similarity — catches near-misses ("知识管理" → "知识的整理"),
+    //      which substring matching misses. The extension is best-effort; if it
+    //      is missing the arm is skipped and A alone answers.
+    let trigram_available = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM pg_extension WHERE extname = 'pg_trgm'",
+    )
+    .fetch_one(&*pool)
+    .await
+    .map(|n| n > 0)
+    .unwrap_or(false);
+
+    let note_ids_fuzzy: Vec<String> = if trigram_available && query.is_some() {
+        sqlx::query_scalar::<_, String>(
+            "SELECT id FROM note WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL \
+             AND (similarity(title, $2) > 0.15 OR similarity(body, $2) > 0.15) \
+             ORDER BY GREATEST(similarity(title, $2), similarity(body, $2)) DESC LIMIT 200",
+        )
+        .bind(&user_id)
+        .bind(query.as_ref().unwrap())
+        .fetch_all(&*pool)
+        .await
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let link_ids_fuzzy: Vec<String> = if trigram_available && query.is_some() {
+        sqlx::query_scalar::<_, String>(
+            "SELECT id FROM knowledge WHERE user_id = $1 AND deleted_at IS NULL \
+             AND (similarity(title, $2) > 0.15 OR similarity(url, $2) > 0.15 \
+                  OR similarity(summary, $2) > 0.15) \
+             ORDER BY GREATEST(similarity(title, $2), similarity(url, $2), similarity(summary, $2)) DESC LIMIT 200",
+        )
+        .bind(&user_id)
+        .bind(query.as_ref().unwrap())
+        .fetch_all(&*pool)
+        .await
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
 
     let note_rows: Vec<(String, String, String, String, Option<String>, Option<String>)> =
         sqlx::query_as(
@@ -459,8 +500,12 @@ pub async fn hub(
 
     use weavine_lib::models::HubItem;
     let mut items: Vec<HubItem> = Vec::new();
+    let mut note_by_id: std::collections::HashMap<String, usize> = Default::default();
+    let mut note_order: Vec<String> = Vec::new();
     for (id, title, body, updated_at, superseded_at, supersedes_id) in note_rows {
         let title = if title.trim().is_empty() { "(untitled)".to_string() } else { title };
+        note_by_id.insert(id.clone(), items.len());
+        note_order.push(id.clone());
         items.push(HubItem {
             kind: "note".to_string(),
             id,
@@ -474,7 +519,11 @@ pub async fn hub(
             supersedes_id,
         });
     }
+    let mut link_by_id: std::collections::HashMap<String, usize> = Default::default();
+    let mut link_order: Vec<String> = Vec::new();
     for (id, title, url, summary, tags, site_name, updated_at, superseded_at, supersedes_id) in link_rows {
+        link_by_id.insert(id.clone(), items.len());
+        link_order.push(id.clone());
         items.push(HubItem {
             kind: "link".to_string(),
             id,
@@ -488,6 +537,143 @@ pub async fn hub(
             supersedes_id,
         });
     }
+
+    // Trigram arm can surface rows the ILIKE arm missed → fetch them so the
+    // fused result is complete.
+    if query.is_some() && trigram_available {
+        let missing_notes: Vec<String> = note_ids_fuzzy
+            .iter()
+            .filter(|id| !note_by_id.contains_key(*id))
+            .cloned()
+            .collect();
+        if !missing_notes.is_empty() {
+            let extra: Vec<(String, String, String, String, Option<String>, Option<String>)> =
+                sqlx::query_as(
+                    "SELECT id, title, substr(body, 1, 400) AS body, updated_at, superseded_at, supersedes_id \
+                     FROM note WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL \
+                       AND id = ANY($2)",
+                )
+                .bind(&user_id)
+                .bind(&missing_notes)
+                .fetch_all(&*pool)
+                .await
+                .unwrap_or_default();
+            for (id, title, body, updated_at, superseded_at, supersedes_id) in extra {
+                let title = if title.trim().is_empty() { "(untitled)".to_string() } else { title };
+                note_by_id.insert(id.clone(), items.len());
+                items.push(HubItem {
+                    kind: "note".to_string(),
+                    id,
+                    title,
+                    snippet: collapse_ws(&body, 160),
+                    url: None,
+                    tags: Vec::new(),
+                    subtitle: None,
+                    updated_at,
+                    superseded_at,
+                    supersedes_id,
+                });
+            }
+        }
+        let missing_links: Vec<String> = link_ids_fuzzy
+            .iter()
+            .filter(|id| !link_by_id.contains_key(*id))
+            .cloned()
+            .collect();
+        if !missing_links.is_empty() {
+            let extra: Vec<(
+                String,
+                String,
+                String,
+                String,
+                String,
+                Option<String>,
+                String,
+                Option<String>,
+                Option<String>,
+            )> = sqlx::query_as(
+                "SELECT id, title, url, summary, tags, site_name, updated_at, superseded_at, supersedes_id \
+                 FROM knowledge WHERE user_id = $1 AND deleted_at IS NULL AND id = ANY($2)",
+            )
+            .bind(&user_id)
+            .bind(&missing_links)
+            .fetch_all(&*pool)
+            .await
+            .unwrap_or_default();
+            for (id, title, url, summary, tags, site_name, updated_at, superseded_at, supersedes_id) in
+                extra
+            {
+                link_by_id.insert(id.clone(), items.len());
+                items.push(HubItem {
+                    kind: "link".to_string(),
+                    id,
+                    title,
+                    snippet: collapse_ws(&summary, 160),
+                    url: Some(url),
+                    tags: parse_tags(&tags),
+                    subtitle: site_name,
+                    updated_at,
+                    superseded_at,
+                    supersedes_id,
+                });
+            }
+        }
+    }
+
+    if query.is_some() {
+        // RRF fusion: ILIKE arm (1.0) + trigram arm (1.35). Source-trust
+        // weights mirror the desktop hub (notes > links).
+        let fuzzy_notes: Vec<String> = note_ids_fuzzy
+            .iter()
+            .filter(|id| note_by_id.contains_key(*id))
+            .cloned()
+            .collect();
+        let fuzzy_links: Vec<String> = link_ids_fuzzy
+            .iter()
+            .filter(|id| link_by_id.contains_key(*id))
+            .cloned()
+            .collect();
+        let fused_notes = weavine_lib::business::hybrid::fuse_weighted(
+            &[(&note_order, 1.0), (&fuzzy_notes, 1.35)],
+            weavine_lib::business::hybrid::RRF_K,
+        );
+        let fused_links = weavine_lib::business::hybrid::fuse_weighted(
+            &[(&link_order, 0.85), (&fuzzy_links, 1.2)],
+            weavine_lib::business::hybrid::RRF_K,
+        );
+        let mut ordered: Vec<HubItem> = Vec::new();
+        let mut used = std::collections::HashSet::new();
+        // Merge the two fused lists by recency of their best-ranked hit.
+        let mut all: Vec<(String, bool)> = Vec::new();
+        for id in fused_notes {
+            all.push((id, true));
+        }
+        for id in fused_links {
+            all.push((id, false));
+        }
+        for (id, is_note) in all {
+            let idx = if is_note {
+                note_by_id.get(&id)
+            } else {
+                link_by_id.get(&id)
+            };
+            if let Some(i) = idx {
+                if used.insert(*i) {
+                    ordered.push(items[*i].clone());
+                }
+            }
+        }
+        // Anything the fusion did not rank (e.g. no query match arms) keeps its
+        // recency order at the tail.
+        for (i, item) in items.iter().enumerate() {
+            if used.insert(i) {
+                ordered.push(item.clone());
+            }
+        }
+        ordered.truncate(200);
+        return Ok(Json(ordered));
+    }
+
     items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     items.truncate(200);
     Ok(Json(items))
