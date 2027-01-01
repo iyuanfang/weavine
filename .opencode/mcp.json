@@ -2,7 +2,7 @@
   "mcpServers": {
     "weavine": {
       "type": "http",
-      "url": "https://weavine.financialagent.cc/mcp/",
+      "url": "https://www.weavine.com/mcp/",
       "headers": {
         "Authorization": "Bearer REPLACE_ME_WITH_wvk_..."
       }
