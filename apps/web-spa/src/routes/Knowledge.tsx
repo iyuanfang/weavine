@@ -128,6 +128,15 @@ function HubCard({
               {meta.icon} {meta.label}
             </span>
             {titleNode}
+            {item.superseded_at && (
+              <span
+                className="badge badge--muted"
+                style={{ fontSize: 11, color: 'var(--text-muted, #6b7280)' }}
+                title={`已被更新的版本取代（${shortDate(item.superseded_at)}）`}
+              >
+                ⚠ 已过时
+              </span>
+            )}
           </div>
           {item.kind === 'link' && item.url && (
             <a

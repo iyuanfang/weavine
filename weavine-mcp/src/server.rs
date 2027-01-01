@@ -163,7 +163,7 @@ fn tool(name: &'static str, description: &'static str, schema: Arc<JsonObject>) 
 }
 
 fn tier1_tools() -> Vec<Tool> {
-    use crate::tools::{action, contact, event, note, project, quick, reminder};
+    use crate::tools::{action, contact, event, knowledge, note, project, quick, reminder};
     let mut t = Vec::with_capacity(40);
     t.push(tool("list_contacts", "List contacts with optional filters.", schema_of::<contact::ListContactsQuery>()));
     t.push(tool("get_contact", "Get contact by id.", schema_of::<contact::ContactId>()));
@@ -205,6 +205,11 @@ fn tier1_tools() -> Vec<Tool> {
     t.push(tool("quick_parse", "Parse free-form text into a structured QuickItem.", schema_of::<quick::QuickParseBody>()));
     t.push(tool("auth_register", "Register a new account. No API key needed.", schema_of::<auth_jwt::AuthRegisterInput>()));
     t.push(tool("auth_login", "Login by email + password. No API key needed.", schema_of::<auth_jwt::AuthLoginInput>()));
+    // Knowledge hub starter surface (search / read / write / correct)
+    t.push(tool("knowledge_search", "Search the personal knowledge base (notes, collected links, mounted files). Omit query to list recent items.", schema_of::<knowledge::KnowledgeSearchInput>()));
+    t.push(tool("knowledge_read", "Read one knowledge item in full (kind: note | link | file).", schema_of::<knowledge::KnowledgeReadInput>()));
+    t.push(tool("knowledge_write", "Write a new note into the knowledge base (optionally superseding an older note).", schema_of::<knowledge::KnowledgeWriteInput>()));
+    t.push(tool("knowledge_correct", "Supersede an outdated note or collected link with a corrected version.", schema_of::<knowledge::KnowledgeCorrectInput>()));
     t
 }
 
@@ -243,6 +248,7 @@ fn tier1_tool_names() -> &'static [&'static str] {
         "list_reminders", "get_reminder", "create_reminder", "update_reminder", "delete_reminder",
         "list_notes", "get_note", "create_note", "update_note", "delete_note",
         "list_note_backlinks", "list_note_entity_links",
+        "knowledge_search", "knowledge_read", "knowledge_write", "knowledge_correct",
         "quick_parse",
         "auth_register", "auth_login",
     ]
@@ -643,6 +649,23 @@ impl WeavineMcpServer {
                     McpError::BadInput("WEAVINE_LOCAL_DB is not configured".into())
                 })?;
                 crate::tools::mounted_files::rescan(db)?
+            }
+            "knowledge_search" => {
+                let input: crate::tools::knowledge::KnowledgeSearchInput = Self::parse(args)?;
+                self.knowledge_search(input).await?
+            }
+            "knowledge_read" => {
+                let input: crate::tools::knowledge::KnowledgeReadInput = Self::parse(args)?;
+                let local_db = self.cfg.local_db.as_deref();
+                self.knowledge_read(input, local_db).await?
+            }
+            "knowledge_write" => {
+                let input: crate::tools::knowledge::KnowledgeWriteInput = Self::parse(args)?;
+                self.knowledge_write(input).await?
+            }
+            "knowledge_correct" => {
+                let input: crate::tools::knowledge::KnowledgeCorrectInput = Self::parse(args)?;
+                self.knowledge_correct(input).await?
             }
             other => {
                 return Err(McpError::BadInput(format!("unknown tool: {other}")));

@@ -15,7 +15,7 @@ use crate::llm;
 use weavine_lib::models::Knowledge;
 
 const COLS: &str =
-    "id, user_id, title, url, summary, tags, source, site_name, created_at, updated_at, deleted_at";
+    "id, user_id, title, url, summary, tags, source, site_name, created_at, updated_at, deleted_at, supersedes_id, superseded_at";
 
 #[derive(Deserialize)]
 pub struct ListQuery {
@@ -131,11 +131,17 @@ pub async fn create(
         .filter(|s| ["manual", "wechat", "share"].contains(s))
         .unwrap_or("manual");
     let site_name = body.get("site_name").and_then(Value::as_str);
+    // Correction chain: this entry may replace an older one.
+    let supersedes_id = body
+        .get("supersedes_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let id = uuid::Uuid::new_v4().to_string();
     let now = now_str();
     let sql = format!(
-        "INSERT INTO knowledge (id, user_id, title, url, summary, tags, source, site_name, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)"
+        "INSERT INTO knowledge (id, user_id, title, url, summary, tags, source, site_name, created_at, updated_at, supersedes_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10)"
     );
     sqlx::query(&sql)
         .bind(&id)
@@ -147,9 +153,25 @@ pub async fn create(
         .bind(source)
         .bind(site_name)
         .bind(&now)
+        .bind(supersedes_id)
         .execute(&*pool)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("insert: {e}")))?;
+
+    if let Some(old_id) = supersedes_id {
+        if old_id != id {
+            sqlx::query(
+                "UPDATE knowledge SET superseded_at = $3, updated_at = $3 \
+                 WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(old_id)
+            .bind(&user_id)
+            .bind(&now)
+            .execute(&*pool)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("supersede: {e}")))?;
+        }
+    }
     let sql = format!("SELECT {COLS} FROM knowledge WHERE id = $1 AND user_id = $2");
     let item = sqlx::query_as::<_, Knowledge>(&sql)
         .bind(&id)
@@ -185,8 +207,14 @@ pub async fn update(
                  summary = COALESCE($5, summary), \
                  tags = COALESCE($6, tags), \
                  site_name = COALESCE($7, site_name), \
+                 supersedes_id = COALESCE($9, supersedes_id), \
                  updated_at = $8 \
                WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL";
+    let new_supersedes = body
+        .get("supersedes_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let result = sqlx::query(sql)
         .bind(&id)
         .bind(&user_id)
@@ -196,11 +224,26 @@ pub async fn update(
         .bind(&tags)
         .bind(body.get("site_name").and_then(Value::as_str))
         .bind(&now)
+        .bind(new_supersedes)
         .execute(&*pool)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("update: {e}")))?;
     if result.rows_affected() == 0 {
         return Err((StatusCode::NOT_FOUND, "knowledge not found".to_string()));
+    }
+    if let Some(old_id) = new_supersedes {
+        if old_id != id {
+            sqlx::query(
+                "UPDATE knowledge SET superseded_at = $3, updated_at = $3 \
+                 WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(old_id)
+            .bind(&user_id)
+            .bind(&now)
+            .execute(&*pool)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("supersede: {e}")))?;
+        }
     }
     let sql = format!("SELECT {COLS} FROM knowledge WHERE id = $1 AND user_id = $2");
     let item = sqlx::query_as::<_, Knowledge>(&sql)
@@ -378,35 +421,45 @@ pub async fn hub(
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{s}%"));
 
-    let note_rows: Vec<(String, String, String, String)> = sqlx::query_as(
-        "SELECT id, title, substr(body, 1, 400) AS body, updated_at FROM note \
-         WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL \
-           AND ($2::text IS NULL OR title ILIKE $2 OR body ILIKE $2) \
-         ORDER BY updated_at DESC LIMIT 200",
-    )
-    .bind(&user_id)
-    .bind(&like)
-    .fetch_all(&*pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("notes: {e}")))?;
-
-    let link_rows: Vec<(String, String, String, String, String, Option<String>, String)> =
+    let note_rows: Vec<(String, String, String, String, Option<String>, Option<String>)> =
         sqlx::query_as(
-            "SELECT id, title, url, summary, tags, site_name, updated_at FROM knowledge \
-             WHERE user_id = $1 AND deleted_at IS NULL \
-               AND ($2::text IS NULL OR title ILIKE $2 OR url ILIKE $2 \
-                    OR summary ILIKE $2 OR tags ILIKE $2) \
+            "SELECT id, title, substr(body, 1, 400) AS body, updated_at, superseded_at, supersedes_id \
+             FROM note WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL \
+               AND ($2::text IS NULL OR title ILIKE $2 OR body ILIKE $2) \
              ORDER BY updated_at DESC LIMIT 200",
         )
         .bind(&user_id)
         .bind(&like)
         .fetch_all(&*pool)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("knowledge: {e}")))?;
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("notes: {e}")))?;
+
+    let link_rows: Vec<(
+        String,
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        String,
+        Option<String>,
+        Option<String>,
+    )> = sqlx::query_as(
+        "SELECT id, title, url, summary, tags, site_name, updated_at, superseded_at, supersedes_id \
+         FROM knowledge WHERE user_id = $1 AND deleted_at IS NULL \
+           AND ($2::text IS NULL OR title ILIKE $2 OR url ILIKE $2 \
+                OR summary ILIKE $2 OR tags ILIKE $2) \
+         ORDER BY updated_at DESC LIMIT 200",
+    )
+    .bind(&user_id)
+    .bind(&like)
+    .fetch_all(&*pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("knowledge: {e}")))?;
 
     use weavine_lib::models::HubItem;
     let mut items: Vec<HubItem> = Vec::new();
-    for (id, title, body, updated_at) in note_rows {
+    for (id, title, body, updated_at, superseded_at, supersedes_id) in note_rows {
         let title = if title.trim().is_empty() { "(untitled)".to_string() } else { title };
         items.push(HubItem {
             kind: "note".to_string(),
@@ -417,9 +470,11 @@ pub async fn hub(
             tags: Vec::new(),
             subtitle: None,
             updated_at,
+            superseded_at,
+            supersedes_id,
         });
     }
-    for (id, title, url, summary, tags, site_name, updated_at) in link_rows {
+    for (id, title, url, summary, tags, site_name, updated_at, superseded_at, supersedes_id) in link_rows {
         items.push(HubItem {
             kind: "link".to_string(),
             id,
@@ -429,6 +484,8 @@ pub async fn hub(
             tags: parse_tags(&tags),
             subtitle: site_name,
             updated_at,
+            superseded_at,
+            supersedes_id,
         });
     }
     items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));

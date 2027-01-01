@@ -446,6 +446,10 @@ export interface Note {
   updated_at: string;
   imported_from?: string | null;
   imported_at?: string | null;
+  /** Correction chain: the note this one replaces. */
+  supersedes_id?: string | null;
+  /** Non-null → this note is outdated; follow supersedes_id to the newer one. */
+  superseded_at?: string | null;
   /** Linked entity types (deduped), filled by the list endpoint for filtering. */
   entity_types?: string[];
 }
@@ -493,6 +497,10 @@ export interface Knowledge {
   updated_at: string;
   /** Desktop-only absolute path; never returned by the HTTP adapter. */
   file_path?: string | null;
+  /** Correction chain: the entry this one replaces. */
+  supersedes_id?: string | null;
+  /** Non-null → this entry is outdated; follow supersedes_id to the newer one. */
+  superseded_at?: string | null;
 }
 
 export interface CreateKnowledgeInput {
@@ -537,6 +545,9 @@ export interface HubItem {
   tags: string[];
   subtitle?: string | null;
   updated_at: string;
+  /** Non-null → this entry has been superseded by a newer one. */
+  superseded_at?: string | null;
+  supersedes_id?: string | null;
 }
 
 export function knowledgeTags(item: Knowledge): string[] {

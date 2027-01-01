@@ -234,7 +234,9 @@ CREATE TABLE IF NOT EXISTS "Note" (
         "updated_at" TEXT NOT NULL,
         "imported_from" TEXT,
         "imported_at" TEXT,
-        "deleted_at" TEXT
+        "deleted_at" TEXT,
+        "supersedes_id" TEXT,
+        "superseded_at" TEXT
     );
 
 CREATE TABLE IF NOT EXISTS "NoteEntity" (
@@ -261,7 +263,9 @@ CREATE TABLE IF NOT EXISTS "Knowledge" (
     "file_path" TEXT,
     "created_at" TEXT NOT NULL,
     "updated_at" TEXT NOT NULL,
-    "deleted_at" TEXT
+    "deleted_at" TEXT,
+    "supersedes_id" TEXT,
+    "superseded_at" TEXT
 );
 
 -- 挂载的外部文件夹索引（桌面专属，文件不动位置，织遇只建索引；不进同步）。
@@ -436,6 +440,32 @@ pub fn run(conn: &Connection) -> Result<(), rusqlite::Error> {
             "ALTER TABLE \"Note\" ADD COLUMN \"imported_at\" TEXT",
             [],
         )?;
+    }
+
+    // Idempotent migration: correction chain (supersede) columns.
+    //
+    // A newer row points at the row it replaces (`supersedes_id`) and the old
+    // row is stamped `superseded_at`. Retrieval then knows which records are
+    // outdated and which citation to follow — the single biggest lever in
+    // memory quality (marking outdated records and following citations to the
+    // correction moved a 36-task benchmark from 50% to 94.4% in GBrain).
+    for (table, column) in [
+        ("Note", "supersedes_id"),
+        ("Note", "superseded_at"),
+        ("Knowledge", "supersedes_id"),
+        ("Knowledge", "superseded_at"),
+    ] {
+        let has: i64 = conn.query_row(
+            &format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{column}'"),
+            [],
+            |r| r.get(0),
+        )?;
+        if has == 0 {
+            conn.execute(
+                &format!("ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT"),
+                [],
+            )?;
+        }
     }
 
     // Idempotent migration: Project table + ProjectContact

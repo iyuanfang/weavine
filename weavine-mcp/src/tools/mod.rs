@@ -4,6 +4,7 @@ pub mod contact;
 pub mod diagnostic;
 pub mod event;
 pub mod interaction;
+pub mod knowledge;
 pub mod mounted_files;
 pub mod note;
 pub mod project;

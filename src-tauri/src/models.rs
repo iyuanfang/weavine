@@ -618,6 +618,14 @@ pub struct Note {
     #[serde(default)]
     #[cfg_attr(feature = "sqlx", sqlx(default))]
     pub imported_at: Option<String>,
+    /// 这条笔记取代的旧笔记（更正链）。旧笔记会被写入 `superseded_at`。
+    #[serde(default)]
+    #[cfg_attr(feature = "sqlx", sqlx(default))]
+    pub supersedes_id: Option<String>,
+    /// 被更新的时间；非空表示这条已过时（应跟随 `superseded_by` 找新版本）。
+    #[serde(default)]
+    #[cfg_attr(feature = "sqlx", sqlx(default))]
+    pub superseded_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -645,6 +653,9 @@ pub struct CreateNoteInput {
     pub body: String,
     #[serde(default)]
     pub entity_links: Vec<NoteEntityLink>,
+    /// 这条笔记取代的旧笔记 id（更正链）。
+    #[serde(default)]
+    pub supersedes_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -657,6 +668,8 @@ pub struct UpdateNoteInput {
     pub body: Option<String>,
     #[serde(default)]
     pub entity_links: Option<Vec<NoteEntityLink>>,
+    #[serde(default)]
+    pub supersedes_id: Option<String>,
 }
 
 // ──────────────────────────────────────────────
@@ -688,6 +701,14 @@ pub struct Knowledge {
     #[serde(default)]
     #[cfg_attr(feature = "sqlx", sqlx(skip))]
     pub file_path: Option<String>,
+    /// 这条收藏取代的旧条目（更正链）。
+    #[serde(default)]
+    #[cfg_attr(feature = "sqlx", sqlx(default))]
+    pub supersedes_id: Option<String>,
+    /// 被更新的时间；非空表示这条已过时。
+    #[serde(default)]
+    #[cfg_attr(feature = "sqlx", sqlx(default))]
+    pub superseded_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -709,6 +730,9 @@ pub struct CreateKnowledgeInput {
     pub save_file: bool,
     #[serde(default)]
     pub text: Option<String>,
+    /// 这条收藏取代的旧条目 id（更正链）。
+    #[serde(default)]
+    pub supersedes_id: Option<String>,
 }
 
 fn default_knowledge_source() -> String {
@@ -726,6 +750,9 @@ pub struct UpdateKnowledgeInput {
     pub summary: Option<String>,
     pub tags: Option<Vec<String>>,
     pub site_name: Option<String>,
+    /// 这条收藏取代的旧条目 id（更正链）。
+    #[serde(default)]
+    pub supersedes_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -871,6 +898,11 @@ pub struct HubItem {
     #[serde(default)]
     pub subtitle: Option<String>,
     pub updated_at: String,
+    /// 被更新的时间；非空表示这条已过时，应跟随 supersedes_id 找新版本。
+    #[serde(default)]
+    pub superseded_at: Option<String>,
+    #[serde(default)]
+    pub supersedes_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

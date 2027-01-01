@@ -14,6 +14,8 @@ pub(crate) fn row_to_note(row: &rusqlite::Row) -> rusqlite::Result<Note> {
         imported_from: row.get(7).ok(),
         imported_at: row.get(8).ok(),
         deleted_at: row.get(9).ok(),
+        supersedes_id: row.get(10).ok(),
+        superseded_at: row.get(11).ok(),
     })
 }
 
@@ -22,18 +24,18 @@ pub fn list(conn: &Connection, user_id: &str, cursor: Option<&str>) -> rusqlite:
     let sql = if let Some(cursor_str) = cursor {
         if let Some((cursor_at, cursor_id)) = cursor_str.split_once(',') {
             format!(
-                "SELECT id, user_id, title, body, archived_at, created_at, updated_at, imported_from, imported_at, deleted_at \
+                "SELECT id, user_id, title, body, archived_at, created_at, updated_at, imported_from, imported_at, deleted_at, supersedes_id, superseded_at \
                  FROM Note WHERE user_id = ?1 AND archived_at IS NULL AND deleted_at IS NULL \
                   AND (updated_at < ?2 OR (updated_at = ?2 AND id > ?3)) \
                  ORDER BY updated_at DESC, id ASC LIMIT ?4",
             )
         } else {
-            "SELECT id, user_id, title, body, archived_at, created_at, updated_at, imported_from, imported_at, deleted_at \
+            "SELECT id, user_id, title, body, archived_at, created_at, updated_at, imported_from, imported_at, deleted_at, supersedes_id, superseded_at \
              FROM Note WHERE user_id = ?1 AND archived_at IS NULL AND deleted_at IS NULL \
              ORDER BY updated_at DESC LIMIT ?2".to_string()
         }
     } else {
-        "SELECT id, user_id, title, body, archived_at, created_at, updated_at, imported_from, imported_at, deleted_at \
+        "SELECT id, user_id, title, body, archived_at, created_at, updated_at, imported_from, imported_at, deleted_at, supersedes_id, superseded_at \
          FROM Note WHERE user_id = ?1 AND archived_at IS NULL AND deleted_at IS NULL \
          ORDER BY updated_at DESC LIMIT ?2".to_string()
     };
@@ -66,7 +68,7 @@ pub fn get(conn: &Connection, user_id: &str, id: &str) -> rusqlite::Result<Optio
     // `include_archived` and surfaced archived notes, but get() hard-filtered
     // them out → click result returned None → "笔记不存在或已被删除".
     let mut stmt = conn.prepare(
-        "SELECT id, user_id, title, body, archived_at, created_at, updated_at, imported_from, imported_at, deleted_at \
+        "SELECT id, user_id, title, body, archived_at, created_at, updated_at, imported_from, imported_at, deleted_at, supersedes_id, superseded_at \
          FROM Note WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL",
     )?;
     stmt.query_row(params![id, user_id], row_to_note).optional()
@@ -116,11 +118,22 @@ pub fn create(conn: &Connection, user_id: &str, input: &CreateNoteInput) -> rusq
     let id = Uuid::new_v4().to_string();
     let now = now_str();
     conn.execute(
-        "INSERT INTO Note (id, user_id, title, body, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-        params![id, user_id, input.title, input.body, now],
+        "INSERT INTO Note (id, user_id, title, body, created_at, updated_at, supersedes_id) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
+        params![id, user_id, input.title, input.body, now, input.supersedes_id],
     )?;
     sync_note_entities(conn, &id, user_id, &input.entity_links)?;
+    // The note we just created replaces an older one: stamp the old row so
+    // retrieval can mark it outdated and point at this correction.
+    if let Some(old_id) = input.supersedes_id.as_deref() {
+        if !old_id.is_empty() && old_id != id {
+            conn.execute(
+                "UPDATE Note SET superseded_at = ?3, updated_at = ?3 \
+                 WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL",
+                params![old_id, user_id, now],
+            )?;
+        }
+    }
     get(conn, user_id, &id)?.ok_or_else(|| {
         rusqlite::Error::QueryReturnedNoRows
     })
@@ -132,9 +145,10 @@ pub fn update(conn: &Connection, user_id: &str, id: &str, input: &UpdateNoteInpu
         "UPDATE Note SET \
             title      = COALESCE(?3, title), \
             body       = COALESCE(?4, body),  \
+            supersedes_id = COALESCE(?6, supersedes_id), \
             updated_at = ?5 \
           WHERE id = ?1 AND user_id = ?2",
-        params![id, user_id, input.title, input.body, now],
+        params![id, user_id, input.title, input.body, now, input.supersedes_id],
     )?;
     if changed == 0 {
         return Ok(None);
@@ -144,6 +158,15 @@ pub fn update(conn: &Connection, user_id: &str, id: &str, input: &UpdateNoteInpu
             .map_err(|m| rusqlite::Error::ToSqlConversionFailure(m.into()))?;
         conn.execute("DELETE FROM NoteEntity WHERE note_id = ?1", params![id])?;
         sync_note_entities(conn, id, user_id, links)?;
+    }
+    if let Some(old_id) = input.supersedes_id.as_deref() {
+        if !old_id.is_empty() && old_id != id {
+            conn.execute(
+                "UPDATE Note SET superseded_at = ?3, updated_at = ?3 \
+                 WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL",
+                params![old_id, user_id, now],
+            )?;
+        }
     }
     get(conn, user_id, id)
 }

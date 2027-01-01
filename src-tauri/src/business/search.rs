@@ -127,7 +127,7 @@ pub fn search(
 
     let knowledge: Vec<Knowledge> = {
         let mut stmt = conn.prepare(
-            "SELECT id, user_id, title, url, summary, tags, source, site_name, file_path, created_at, updated_at, deleted_at \
+            "SELECT id, user_id, title, url, summary, tags, source, site_name, file_path, created_at, updated_at, deleted_at, supersedes_id, superseded_at \
              FROM Knowledge WHERE user_id = ?1 AND deleted_at IS NULL \
              AND (title LIKE ?2 OR url LIKE ?2 OR summary LIKE ?2 OR tags LIKE ?2) \
              ORDER BY updated_at DESC LIMIT ?3",

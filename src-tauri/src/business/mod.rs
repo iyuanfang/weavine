@@ -37,6 +37,8 @@ pub mod diagnostic;
 pub mod event;
 pub mod event_participant;
 pub mod graph;
+pub mod fts;
+pub mod hybrid;
 pub mod interaction;
 pub mod knowledge;
 pub mod mounted_files;

@@ -57,7 +57,7 @@ pub async fn list(
     let user_id = extract_auth(&headers, pool.as_ref()).await?;
     let limit = q.limit.unwrap_or(30).clamp(1, 200) + 1;
     let (cursor_updated_at, cursor_id) = q.cursor.as_deref().and_then(parse_note_cursor).unzip();
-    let sql = "SELECT id, user_id, title, body, archived_at, created_at, updated_at \
+    let sql = "SELECT id, user_id, title, body, archived_at, created_at, updated_at, supersedes_id, superseded_at \
                FROM note WHERE user_id = $1 AND archived_at IS NULL AND deleted_at IS NULL \
                AND ($2::text IS NULL OR updated_at < $2 \
                     OR (updated_at = $2 AND id > $3)) \
@@ -119,7 +119,7 @@ pub async fn get(
 ) -> Result<Json<Note>, (StatusCode, String)> {
     let user_id = extract_auth(&headers, pool.as_ref()).await?;
     let note = sqlx::query_as::<_, Note>(
-        "SELECT id, user_id, title, body, archived_at, created_at, updated_at \
+        "SELECT id, user_id, title, body, archived_at, created_at, updated_at, supersedes_id, superseded_at \
          FROM note WHERE id = $1 AND user_id = $2 AND archived_at IS NULL AND deleted_at IS NULL",
     )
     .bind(&id)
@@ -157,6 +157,13 @@ pub async fn create(
         })
         .unwrap_or_default();
     validate_entity_links(&entity_links)?;
+    // Correction chain: this note may replace an older one.
+    let supersedes_id = body
+        .get("supersedes_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let id = uuid::Uuid::new_v4().to_string();
     let now = now_str();
     let mut tx = pool
@@ -164,17 +171,35 @@ pub async fn create(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("tx: {e}")))?;
     sqlx::query(
-        "INSERT INTO note (id, user_id, title, body, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $5)",
+        "INSERT INTO note (id, user_id, title, body, created_at, updated_at, supersedes_id) \
+         VALUES ($1, $2, $3, $4, $5, $5, $6)",
     )
     .bind(&id)
     .bind(&user_id)
     .bind(&title)
     .bind(&note_body)
     .bind(&now)
+    .bind(&supersedes_id)
     .execute(&mut *tx)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("insert: {e}")))?;
+
+    // Stamp the note we replace so retrieval can mark it outdated and point
+    // the reader at this correction.
+    if let Some(old_id) = supersedes_id.as_deref() {
+        if old_id != id {
+            sqlx::query(
+                "UPDATE note SET superseded_at = $3, updated_at = $3 \
+                 WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(old_id)
+            .bind(&user_id)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("supersede: {e}")))?;
+        }
+    }
 
     for link in &entity_links {
         sqlx::query(
@@ -193,7 +218,7 @@ pub async fn create(
     }
 
     let note = sqlx::query_as::<_, Note>(
-        "SELECT id, user_id, title, body, archived_at, created_at, updated_at \
+        "SELECT id, user_id, title, body, archived_at, created_at, updated_at, supersedes_id, superseded_at \
          FROM note WHERE id = $1",
     )
     .bind(&id)
@@ -222,10 +247,16 @@ pub async fn update(
 
     let new_title = body.get("title").and_then(|v| v.as_str());
     let new_body = body.get("body").and_then(|v| v.as_str());
+    let new_supersedes = body
+        .get("supersedes_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let res = sqlx::query(
         "UPDATE note SET \
             title      = COALESCE($3, title), \
             body       = COALESCE($4, body),  \
+            supersedes_id = COALESCE($6, supersedes_id), \
             updated_at = $5 \
           WHERE id = $1 AND user_id = $2",
     )
@@ -234,11 +265,27 @@ pub async fn update(
     .bind(new_title)
     .bind(new_body)
     .bind(&now)
+    .bind(new_supersedes)
     .execute(&mut *tx)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("update: {e}")))?;
     if res.rows_affected() == 0 {
         return Err((StatusCode::NOT_FOUND, "note not found".into()));
+    }
+
+    if let Some(old_id) = new_supersedes {
+        if old_id != id {
+            sqlx::query(
+                "UPDATE note SET superseded_at = $3, updated_at = $3 \
+                 WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(old_id)
+            .bind(&user_id)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("supersede: {e}")))?;
+        }
     }
 
     if let Some(arr) = body.get("entity_links").and_then(|v| v.as_array()) {
@@ -271,7 +318,7 @@ pub async fn update(
     }
 
     let note = sqlx::query_as::<_, Note>(
-        "SELECT id, user_id, title, body, archived_at, created_at, updated_at \
+        "SELECT id, user_id, title, body, archived_at, created_at, updated_at, supersedes_id, superseded_at \
          FROM note WHERE id = $1",
     )
     .bind(&id)

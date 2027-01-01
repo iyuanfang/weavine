@@ -88,7 +88,7 @@ FROM note WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL \
     .fetch_all(&*pool).await.unwrap_or_default();
 
     let knowledge = sqlx::query_as::<_, Knowledge>(
-        "SELECT id, user_id, title, url, summary, tags, source, site_name, \
+        "SELECT id, user_id, title, url, summary, tags, source, site_name, supersedes_id, superseded_at, \
                 created_at, updated_at, deleted_at \
          FROM knowledge WHERE user_id = $1 AND deleted_at IS NULL \
            AND (title ILIKE $2 OR url ILIKE $2 OR summary ILIKE $2 OR tags ILIKE $2) \
