@@ -124,6 +124,8 @@ async fn main() {
         .route("/api/knowledge", get(handlers::knowledge::list).post(handlers::knowledge::create))
         .route("/api/knowledge/extract", post(handlers::knowledge::extract))
         .route("/api/knowledge/:id", get(handlers::knowledge::get).put(handlers::knowledge::update).delete(handlers::knowledge::delete))
+        // 知识库 hub：笔记 + 收藏链接 混合列表（web 端；桌面端另有挂载文件）
+        .route("/api/hub", get(handlers::knowledge::hub))
         .route("/api/entities/:entity_type/:entity_id/graph", get(handlers::graph::entity_graph))
         .route("/api/graph/notes", get(handlers::graph::notes_graph))
         // Sharing (per-item links + anonymous event RSVP; public page at /s/:token)

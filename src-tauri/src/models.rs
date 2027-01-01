@@ -401,6 +401,12 @@ pub struct SearchResults {
     pub actions: Vec<Action>,
     pub projects: Vec<Project>,
     pub notes: Vec<Note>,
+    /// 收藏链接（知识库里的 URL 条目）
+    #[serde(default)]
+    pub knowledge: Vec<Knowledge>,
+    /// 挂载文件夹里匹配的本地文件（桌面专属；web 端始终为空）
+    #[serde(default)]
+    pub mounted_files: Vec<IndexedFile>,
 }
 
 // ──────────────────────────────────────────────
@@ -833,7 +839,7 @@ pub struct MountedFolderInfo {
     pub file_count: i64,
 }
 
-#[derive(serde::Serialize, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct IndexedFile {
     pub path: String,
     pub folder_path: String,
@@ -842,6 +848,37 @@ pub struct IndexedFile {
     pub mtime_ms: i64,
     pub size_bytes: i64,
     pub missing: bool,
+}
+
+// ──────────────────────────────────────────────
+// 知识库 Hub（笔记 + 收藏链接 + 挂载文件 的统一视图）
+// ──────────────────────────────────────────────
+
+/// 知识库 hub 的一条混合条目。
+/// `kind`: `"note"`（手写笔记） | `"link"`（收藏的链接） | `"file"`（挂载的本地 md）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HubItem {
+    pub kind: String,
+    /// note id / knowledge id / 挂载文件的绝对路径
+    pub id: String,
+    pub title: String,
+    pub snippet: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// 文件节点：相对挂载文件夹的路径；链接：站点名
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct HubListInput {
+    #[serde(default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub query: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

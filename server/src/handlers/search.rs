@@ -7,7 +7,7 @@ use serde::Deserialize;
 use sqlx::PgPool;
 use std::sync::Arc;
 use super::auth::extract_auth;
-use weavine_lib::models::{SearchResults, Contact, Interaction, Event, Action, Project, Note};
+use weavine_lib::models::{SearchResults, Contact, Interaction, Event, Action, Project, Note, Knowledge};
 
 #[derive(Deserialize)]
 pub struct QueryParams {
@@ -87,5 +87,15 @@ FROM note WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL \
     .bind(&auth).bind(&pattern)
     .fetch_all(&*pool).await.unwrap_or_default();
 
-    Ok(Json(SearchResults { contacts, interactions, events, actions, projects, notes }))
+    let knowledge = sqlx::query_as::<_, Knowledge>(
+        "SELECT id, user_id, title, url, summary, tags, source, site_name, \
+                created_at, updated_at, deleted_at \
+         FROM knowledge WHERE user_id = $1 AND deleted_at IS NULL \
+           AND (title ILIKE $2 OR url ILIKE $2 OR summary ILIKE $2 OR tags ILIKE $2) \
+         ORDER BY updated_at DESC LIMIT 50",
+    )
+    .bind(&auth).bind(&pattern)
+    .fetch_all(&*pool).await.unwrap_or_default();
+
+    Ok(Json(SearchResults { contacts, interactions, events, actions, projects, notes, knowledge, mounted_files: Vec::new() }))
 }

@@ -39,6 +39,7 @@ import type {
   CreateReminderInput,
   CreateTagInput,
   FetchedKnowledge,
+  HubItem,
   Knowledge,
   Event,
   EntityGraphNodeType,
@@ -523,6 +524,9 @@ export class HttpAdapter implements PRMAdapter {
   };
 
   knowledge = {
+    hub: (_user_id: string, query?: string | null): Promise<HubItem[]> =>
+      request<HubItem[]>(this.baseUrl, 'GET', '/api/hub' + qs({ query: query?.trim() ? query.trim() : null })),
+
     list: (_user_id: string, query?: string | null, cursor?: string | null): Promise<ListKnowledgeResult> =>
       request<ListKnowledgeResult>(
         this.baseUrl,

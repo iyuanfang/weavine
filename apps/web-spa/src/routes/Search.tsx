@@ -22,9 +22,20 @@ const SECTION_ICONS: Record<string, string> = {
   待办: '📌',
   项目: '🎯',
   笔记: '📝',
+  收藏链接: '🔗',
+  本地文件: '📄',
 };
 
-type FilterType = 'all' | 'contact' | 'interaction' | 'event' | 'action' | 'project' | 'note';
+type FilterType =
+  | 'all'
+  | 'contact'
+  | 'interaction'
+  | 'event'
+  | 'action'
+  | 'project'
+  | 'note'
+  | 'knowledge'
+  | 'file';
 
 const FILTER_OPTIONS: { value: FilterType; label: string; icon: string }[] = [
   { value: 'all', label: '全部', icon: '·' },
@@ -34,6 +45,8 @@ const FILTER_OPTIONS: { value: FilterType; label: string; icon: string }[] = [
   { value: 'action', label: '待办', icon: '📌' },
   { value: 'project', label: '项目', icon: '🎯' },
   { value: 'note', label: '笔记', icon: '📝' },
+  { value: 'knowledge', label: '链接', icon: '🔗' },
+  { value: 'file', label: '文件', icon: '📄' },
 ];
 
 function SearchFilter({
@@ -97,13 +110,17 @@ export function SearchPage() {
   const actions = results?.actions ?? [];
   const projects = results?.projects ?? [];
   const notes = results?.notes ?? [];
+  const knowledge = results?.knowledge ?? [];
+  const mountedFiles = results?.mounted_files ?? [];
   const totalCount =
     contacts.length +
     interactions.length +
     events.length +
     actions.length +
     projects.length +
-    notes.length;
+    notes.length +
+    knowledge.length +
+    mountedFiles.length;
 
   return (
     <div className="page page--wide">
@@ -260,6 +277,30 @@ export function SearchPage() {
                   }),
                 };
               })}
+            />
+          )}
+          {(filter === 'all' || filter === 'knowledge') && knowledge.length > 0 && (
+            <SearchSection
+              title="收藏链接"
+              viewAllHref="/knowledge?tab=links"
+              items={knowledge.map((k) => ({
+                key: k.id,
+                href: `/knowledge?tab=links&q=${encodeURIComponent(debouncedQuery)}`,
+                title: k.title,
+                meta: k.site_name ?? k.url,
+              }))}
+            />
+          )}
+          {(filter === 'all' || filter === 'file') && mountedFiles.length > 0 && (
+            <SearchSection
+              title="本地文件"
+              viewAllHref="/knowledge?tab=files"
+              items={mountedFiles.map((f) => ({
+                key: f.path,
+                href: `/knowledge?tab=files&open=${encodeURIComponent(f.path)}`,
+                title: f.title,
+                meta: f.folder_path,
+              }))}
             />
           )}
         </div>

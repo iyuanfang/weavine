@@ -42,6 +42,7 @@ import type {
   CreateReminderInput,
   CreateTagInput,
   FetchedKnowledge,
+  HubItem,
   Knowledge,
   EntityGraphNodeType,
   EntityGraphResponse,
@@ -414,6 +415,12 @@ export class TauriAdapter implements PRMAdapter {
   };
 
   knowledge = {
+    hub: async (_user_id: string, query?: string | null): Promise<HubItem[]> => {
+      const user_id = await this.userIdReady;
+      return invoke<HubItem[]>('hub_list', {
+        input: { user_id, query: query?.trim() ? query.trim() : null },
+      });
+    },
     list: async (_user_id: string, query?: string | null, cursor?: string | null): Promise<ListKnowledgeResult> => {
       const user_id = await this.userIdReady;
       const [items, has_more] = await invoke<[Knowledge[], boolean]>('list_knowledge', {

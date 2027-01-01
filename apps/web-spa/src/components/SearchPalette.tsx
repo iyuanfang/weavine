@@ -28,7 +28,16 @@ interface PaletteItem {
   tag?: string;
 }
 
-type FilterType = 'all' | 'contact' | 'interaction' | 'event' | 'action' | 'project' | 'note';
+type FilterType =
+  | 'all'
+  | 'contact'
+  | 'interaction'
+  | 'event'
+  | 'action'
+  | 'project'
+  | 'note'
+  | 'knowledge'
+  | 'file';
 
 const FILTER_OPTIONS: { value: FilterType; label: string; icon: string }[] = [
   { value: 'all', label: '全部', icon: '·' },
@@ -38,6 +47,8 @@ const FILTER_OPTIONS: { value: FilterType; label: string; icon: string }[] = [
   { value: 'action', label: '待办', icon: '📌' },
   { value: 'project', label: '项目', icon: '🎯' },
   { value: 'note', label: '笔记', icon: '📝' },
+  { value: 'knowledge', label: '链接', icon: '🔗' },
+  { value: 'file', label: '文件', icon: '📄' },
 ];
 
 function PaletteFilter({
@@ -149,6 +160,8 @@ export function SearchPalette({ open, initialQuery = '', onClose }: Props) {
   const actions = results?.actions ?? [];
   const projects = results?.projects ?? [];
   const notes = results?.notes ?? [];
+  const knowledge = results?.knowledge ?? [];
+  const mountedFiles = results?.mounted_files ?? [];
 
   const sections = useMemo(
     () => [
@@ -239,8 +252,30 @@ export function SearchPalette({ open, initialQuery = '', onClose }: Props) {
           };
         }),
       },
+      {
+        kind: 'knowledge' as const,
+        title: '收藏链接',
+        viewAllHref: '/knowledge?tab=links',
+        items: knowledge.map((k) => ({
+          key: k.id,
+          href: `/knowledge?tab=links&q=${encodeURIComponent(debouncedQuery)}`,
+          title: k.title,
+          meta: k.site_name ?? k.url,
+        })),
+      },
+      {
+        kind: 'file' as const,
+        title: '本地文件',
+        viewAllHref: '/knowledge?tab=files',
+        items: mountedFiles.map((f) => ({
+          key: f.path,
+          href: `/knowledge?tab=files&open=${encodeURIComponent(f.path)}`,
+          title: f.title,
+          meta: f.folder_path,
+        })),
+      },
     ].filter((s) => filter === 'all' || s.kind === filter),
-    [contacts, interactions, events, actions, projects, notes, filter],
+    [contacts, interactions, events, actions, projects, notes, knowledge, mountedFiles, filter, debouncedQuery],
   );
 
   const flatItems = useMemo(() => sections.flatMap((s) => s.items), [sections]);

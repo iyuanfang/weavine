@@ -345,3 +345,93 @@ pub async fn extract(
         "knowledge": knowledge,
     })))
 }
+
+// ── 知识库 hub：web 端只有「笔记 + 收藏链接」（挂载文件是桌面本地的）──────────
+
+#[derive(Deserialize)]
+pub struct HubQuery {
+    pub query: Option<String>,
+}
+
+fn collapse_ws(s: &str, max: usize) -> String {
+    let collapsed: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out: String = collapsed.chars().take(max).collect();
+    if collapsed.chars().count() > max {
+        out.push('…');
+    }
+    out
+}
+
+fn parse_tags(raw: &str) -> Vec<String> {
+    serde_json::from_str::<Vec<String>>(raw).unwrap_or_default()
+}
+
+pub async fn hub(
+    headers: HeaderMap,
+    State(pool): State<Arc<PgPool>>,
+    Query(q): Query<HubQuery>,
+) -> Result<Json<Vec<weavine_lib::models::HubItem>>, (StatusCode, String)> {
+    let user_id = extract_auth(&headers, pool.as_ref()).await?;
+    let like = q
+        .query
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("%{s}%"));
+
+    let note_rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT id, title, substr(body, 1, 400) AS body, updated_at FROM note \
+         WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL \
+           AND ($2::text IS NULL OR title ILIKE $2 OR body ILIKE $2) \
+         ORDER BY updated_at DESC LIMIT 200",
+    )
+    .bind(&user_id)
+    .bind(&like)
+    .fetch_all(&*pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("notes: {e}")))?;
+
+    let link_rows: Vec<(String, String, String, String, String, Option<String>, String)> =
+        sqlx::query_as(
+            "SELECT id, title, url, summary, tags, site_name, updated_at FROM knowledge \
+             WHERE user_id = $1 AND deleted_at IS NULL \
+               AND ($2::text IS NULL OR title ILIKE $2 OR url ILIKE $2 \
+                    OR summary ILIKE $2 OR tags ILIKE $2) \
+             ORDER BY updated_at DESC LIMIT 200",
+        )
+        .bind(&user_id)
+        .bind(&like)
+        .fetch_all(&*pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("knowledge: {e}")))?;
+
+    use weavine_lib::models::HubItem;
+    let mut items: Vec<HubItem> = Vec::new();
+    for (id, title, body, updated_at) in note_rows {
+        let title = if title.trim().is_empty() { "(untitled)".to_string() } else { title };
+        items.push(HubItem {
+            kind: "note".to_string(),
+            id,
+            title,
+            snippet: collapse_ws(&body, 160),
+            url: None,
+            tags: Vec::new(),
+            subtitle: None,
+            updated_at,
+        });
+    }
+    for (id, title, url, summary, tags, site_name, updated_at) in link_rows {
+        items.push(HubItem {
+            kind: "link".to_string(),
+            id,
+            title,
+            snippet: collapse_ws(&summary, 160),
+            url: Some(url),
+            tags: parse_tags(&tags),
+            subtitle: site_name,
+            updated_at,
+        });
+    }
+    items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    items.truncate(200);
+    Ok(Json(items))
+}

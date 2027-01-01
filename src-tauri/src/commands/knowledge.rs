@@ -10,6 +10,13 @@ use crate::models::*;
 use regex::Regex;
 use tauri::State;
 
+/// 知识库 hub：笔记 + 收藏链接 + 挂载文件 的混合列表（按 updated_at 倒序）。
+#[tauri::command]
+pub fn hub_list(db: State<Database>, input: HubListInput) -> Result<Vec<HubItem>, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    business::knowledge::hub(&conn, &input.user_id, input.query.as_deref()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn list_knowledge(
     db: State<Database>,

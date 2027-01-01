@@ -125,6 +125,27 @@ pub fn search(
         results
     };
 
+    let knowledge: Vec<Knowledge> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, user_id, title, url, summary, tags, source, site_name, file_path, created_at, updated_at, deleted_at \
+             FROM Knowledge WHERE user_id = ?1 AND deleted_at IS NULL \
+             AND (title LIKE ?2 OR url LIKE ?2 OR summary LIKE ?2 OR tags LIKE ?2) \
+             ORDER BY updated_at DESC LIMIT ?3",
+        )?;
+        let results = stmt
+            .query_map(
+                rusqlite::params![user_id, &pattern, &limit],
+                crate::business::knowledge::row_to_knowledge,
+            )?
+            .filter_map(|r| r.ok())
+            .collect::<Vec<Knowledge>>();
+        results
+    };
+
+    // 挂载文件夹里的本地 .md（桌面专属）。表不在时静默为空。
+    let mounted_files: Vec<IndexedFile> =
+        crate::business::mounted_files::search_indexed(conn, user_id, query).unwrap_or_default();
+
     Ok(SearchResults {
         contacts,
         interactions,
@@ -132,5 +153,7 @@ pub fn search(
         actions,
         projects,
         notes,
+        knowledge,
+        mounted_files,
     })
 }

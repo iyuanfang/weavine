@@ -526,6 +526,19 @@ export interface FetchedKnowledge {
   text: string;
 }
 
+/** 知识库 hub：笔记 + 收藏链接 + 挂载文件（桌面）的统一条目。 */
+export interface HubItem {
+  kind: 'note' | 'link' | 'file';
+  /** note id / knowledge id / 挂载文件绝对路径 */
+  id: string;
+  title: string;
+  snippet: string;
+  url?: string | null;
+  tags: string[];
+  subtitle?: string | null;
+  updated_at: string;
+}
+
 export function knowledgeTags(item: Knowledge): string[] {
   try {
     const parsed: unknown = JSON.parse(item.tags || '[]');
@@ -636,6 +649,10 @@ export interface SearchResults {
   actions: Action[];
   projects: Project[];
   notes: Note[];
+  /** 收藏链接（知识库 URL 条目） */
+  knowledge: Knowledge[];
+  /** 挂载文件夹里匹配的本地 .md（桌面专属；web 为空数组） */
+  mounted_files: IndexedFile[];
 }
 
 // ──────────────────────────────────────────────
@@ -777,6 +794,8 @@ export interface PRMAdapter {
 
   /** Collected links + downloaded original text. */
   knowledge: {
+    /** 知识库 hub：笔记 + 收藏链接 + 挂载文件（桌面）的统一列表，按 updated_at 倒序。 */
+    hub(user_id: string, query?: string | null): Promise<HubItem[]>;
     list(user_id: string, query?: string | null, cursor?: string | null): Promise<ListKnowledgeResult>;
     get(user_id: string, id: string): Promise<Knowledge | null>;
     create(user_id: string, input: CreateKnowledgeInput): Promise<Knowledge>;

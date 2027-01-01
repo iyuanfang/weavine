@@ -252,6 +252,176 @@ pub fn delete(conn: &Connection, user_id: &str, id: &str) -> rusqlite::Result<bo
     )? > 0)
 }
 
+// ── 知识库 hub：笔记 + 收藏链接 + 挂载文件 的统一视图 ─────────────────────
+
+fn like_pattern(query: &str) -> String {
+    format!(
+        "%{}%",
+        query
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    )
+}
+
+fn collapse_ws(s: &str, max: usize) -> String {
+    let collapsed: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out: String = collapsed.chars().take(max).collect();
+    if collapsed.chars().count() > max {
+        out.push('…');
+    }
+    out
+}
+
+fn parse_tags(raw: &str) -> Vec<String> {
+    serde_json::from_str::<Vec<String>>(raw).unwrap_or_default()
+}
+
+/// 知识库 hub：把「手写笔记」+「收藏链接」（+ 桌面的「挂载文件」）合成一个列表，
+/// 按 `updated_at` 倒序。`query` 为空时返回最近条目；否则做全文匹配
+/// （笔记：标题/正文；链接：标题/URL/摘要/标签；文件：标题/标签/正文）。
+pub fn hub(
+    conn: &Connection,
+    user_id: &str,
+    query: Option<&str>,
+) -> rusqlite::Result<Vec<HubItem>> {
+    let q = query.map(str::trim).filter(|s| !s.is_empty());
+    let pattern = q.map(like_pattern);
+    let mut items: Vec<HubItem> = Vec::new();
+
+    // 1. 笔记
+    {
+        let sql = if pattern.is_some() {
+            "SELECT id, title, substr(body, 1, 400), updated_at FROM \"Note\" \
+             WHERE user_id = ?1 AND deleted_at IS NULL AND archived_at IS NULL \
+               AND (title LIKE ?2 ESCAPE '\\' OR body LIKE ?2 ESCAPE '\\') \
+             ORDER BY updated_at DESC LIMIT 200"
+        } else {
+            "SELECT id, title, substr(body, 1, 400), updated_at FROM \"Note\" \
+             WHERE user_id = ?1 AND deleted_at IS NULL AND archived_at IS NULL \
+             ORDER BY updated_at DESC LIMIT 200"
+        };
+        let rows: Vec<(String, String, String, String)> = if let Some(p) = &pattern {
+            let mut stmt = conn.prepare(sql)?;
+            let r = stmt
+                .query_map(params![user_id, p], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
+                .filter_map(|r| r.ok())
+                .collect();
+            r
+        } else {
+            let mut stmt = conn.prepare(sql)?;
+            let r = stmt
+                .query_map(params![user_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
+                .filter_map(|r| r.ok())
+                .collect();
+            r
+        };
+        for (id, title, body, updated_at) in rows {
+            let title = if title.trim().is_empty() {
+                "(untitled)".to_string()
+            } else {
+                title
+            };
+            items.push(HubItem {
+                kind: "note".to_string(),
+                id,
+                title,
+                snippet: collapse_ws(&body, 160),
+                url: None,
+                tags: Vec::new(),
+                subtitle: None,
+                updated_at,
+            });
+        }
+    }
+
+    // 2. 收藏链接
+    {
+        let sql = if pattern.is_some() {
+            "SELECT id, title, url, summary, tags, site_name, updated_at FROM Knowledge \
+             WHERE user_id = ?1 AND deleted_at IS NULL \
+               AND (title LIKE ?2 ESCAPE '\\' OR url LIKE ?2 ESCAPE '\\' \
+                    OR summary LIKE ?2 ESCAPE '\\' OR tags LIKE ?2 ESCAPE '\\') \
+             ORDER BY updated_at DESC LIMIT 200"
+        } else {
+            "SELECT id, title, url, summary, tags, site_name, updated_at FROM Knowledge \
+             WHERE user_id = ?1 AND deleted_at IS NULL \
+             ORDER BY updated_at DESC LIMIT 200"
+        };
+        let rows: Vec<(String, String, String, String, String, Option<String>, String)> =
+            if let Some(p) = &pattern {
+                let mut stmt = conn.prepare(sql)?;
+                let r = stmt
+                    .query_map(params![user_id, p], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5).ok(), r.get(6)?))
+                    })?
+                    .filter_map(|r| r.ok())
+                    .collect();
+                r
+            } else {
+                let mut stmt = conn.prepare(sql)?;
+                let r = stmt
+                    .query_map(params![user_id], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5).ok(), r.get(6)?))
+                    })?
+                    .filter_map(|r| r.ok())
+                    .collect();
+                r
+            };
+        for (id, title, url, summary, tags, site_name, updated_at) in rows {
+            items.push(HubItem {
+                kind: "link".to_string(),
+                id,
+                title,
+                snippet: collapse_ws(&summary, 160),
+                url: Some(url),
+                tags: parse_tags(&tags),
+                subtitle: site_name,
+                updated_at,
+            });
+        }
+    }
+
+    // 3. 挂载文件（桌面专属；表可能还没建）
+    {
+        let _ = crate::business::mounted_files::ensure_tables(conn);
+        let files = crate::business::mounted_files::list_indexed_with_content(conn, user_id)
+            .unwrap_or_default();
+        let needle = q.map(|s| s.to_lowercase());
+        for (f, content) in files {
+            if let Some(n) = &needle {
+                let hit = f.title.to_lowercase().contains(n)
+                    || f.tags.to_lowercase().contains(n)
+                    || content.to_lowercase().contains(n);
+                if !hit {
+                    continue;
+                }
+            }
+            let updated_at = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(f.mtime_ms)
+                .map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+                .unwrap_or_default();
+            items.push(HubItem {
+                kind: "file".to_string(),
+                id: f.path.clone(),
+                title: f.title.clone(),
+                snippet: collapse_ws(&content, 160),
+                url: None,
+                tags: parse_tags(&f.tags),
+                subtitle: Some(crate::business::mounted_files::relative_link_key(&f)),
+                updated_at,
+            });
+        }
+    }
+
+    items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    items.truncate(200);
+    Ok(items)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,5 +494,65 @@ mod tests {
         assert_eq!(by_tag.len(), 1);
         let (none, _) = list(&conn, "u", None, Some("不存在")).unwrap();
         assert!(none.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod hub_tests {
+    use super::*;
+
+    fn db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE Knowledge (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
+                url TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]',
+                source TEXT NOT NULL DEFAULT 'manual', site_name TEXT, file_path TEXT,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
+             CREATE TABLE Note (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
+                body TEXT NOT NULL DEFAULT '', archived_at TEXT, created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL, deleted_at TEXT);
+             CREATE TABLE MountedFolder (
+                path TEXT PRIMARY KEY, user_id TEXT NOT NULL, added_at TEXT NOT NULL, last_scan_at TEXT);
+             CREATE TABLE MountedFileIndex (
+                path TEXT PRIMARY KEY, user_id TEXT NOT NULL, folder_path TEXT NOT NULL,
+                title TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', mtime_ms INTEGER NOT NULL,
+                size_bytes INTEGER NOT NULL, content_cache TEXT NOT NULL DEFAULT '',
+                indexed_at TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0);",
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn hub_merges_notes_links_and_files_and_filters_by_query() {
+        let conn = db();
+        conn.execute(
+            "INSERT INTO Note (id, user_id, title, body, created_at, updated_at) \
+             VALUES ('n1', 'u', '手写笔记', '关于 Rust 的所有权', '2026-01-01T00:00:00.000Z', '2026-01-03T00:00:00.000Z')",
+            [],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO Knowledge (id, user_id, title, url, summary, tags, created_at, updated_at) \
+             VALUES ('k1', 'u', '收藏文章', 'https://example.com/a', 'Rust 入门', '[\"Rust\"]', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z')",
+            [],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO MountedFileIndex (path, user_id, folder_path, title, tags, mtime_ms, size_bytes, content_cache, indexed_at) \
+             VALUES ('C:/vault/rust.md', 'u', 'C:/vault', 'Rust 备忘', '[]', 1767312000000, 10, '本地 Rust 文件', '2026-01-01T00:00:00.000Z')",
+            [],
+        ).unwrap();
+
+        let all = hub(&conn, "u", None).unwrap();
+        assert_eq!(all.len(), 3, "note + link + file");
+        let kinds: Vec<&str> = all.iter().map(|i| i.kind.as_str()).collect();
+        assert!(kinds.contains(&"note") && kinds.contains(&"link") && kinds.contains(&"file"));
+
+        let rust = hub(&conn, "u", Some("rust")).unwrap();
+        assert_eq!(rust.len(), 3, "query should match title/body/summary/content: {rust:?}");
+        let only_note = hub(&conn, "u", Some("所有权")).unwrap();
+        assert_eq!(only_note.len(), 1);
+        assert_eq!(only_note[0].kind, "note");
     }
 }
