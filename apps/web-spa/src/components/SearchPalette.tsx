@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useAdapter } from '../lib/adapter';
 import { useUserId } from '../lib/auth';
+import { mdEditorUrl } from '../lib/md-path';
 
 interface Props {
   open: boolean;
@@ -269,7 +270,7 @@ export function SearchPalette({ open, initialQuery = '', onClose }: Props) {
         viewAllHref: '/knowledge?tab=files',
         items: mountedFiles.map((f) => ({
           key: f.path,
-          href: `/knowledge/file?path=${encodeURIComponent(f.path)}`,
+          href: mdEditorUrl(f.path, { preview: true }),
           title: f.title,
           meta: f.folder_path,
         })),

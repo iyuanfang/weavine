@@ -16,8 +16,8 @@ import {
  * 织遇扫描建索引（标题/标签/mtime/正文缓存），知识库搜索统一覆盖
  * 「链接收藏 + 挂载文件」两类。文件永远不被织遇移动/改名/重写。
  *
- * 点文件标题直接**导航**到文件阅读页（/knowledge/file?path=），不再弹 modal：
- * modal 每次都要等列表 + 索引刷新，打开慢且挡内容。
+ * 点文件标题**导航**到 md 编辑器页面并切到预览模式（`/md-editor?path=…&mode=preview`），
+ * 不再弹 modal：阅读就是编辑器的一个模式，切到编辑就能原位改。
  */
 export function MountedFilesSection() {
   const adapter = useAdapter();
@@ -101,7 +101,7 @@ export function MountedFilesSection() {
 
   /** 点文件标题 → 全页阅读（不是弹窗）。 */
   const openFile = (f: IndexedFile) => {
-    navigate(`/knowledge/file?path=${encodeURIComponent(f.path)}`);
+    navigate(mdEditorUrl(f.path, { preview: true }));
   };
 
   /** 用织遇自带的 md 编辑器打开这个文件——原位编辑、原位保存，路径不变。 */
@@ -146,13 +146,13 @@ export function MountedFilesSection() {
       try {
         if (openTarget) {
           handledTarget.current = key;
-          navigate(`/knowledge/file?path=${encodeURIComponent(openTarget)}`);
+          navigate(mdEditorUrl(openTarget, { preview: true }));
           return;
         }
         const file = await adapter.mountedFiles.resolve(userId, target);
         handledTarget.current = key;
         if (cancelled || !file) return;
-        navigate(`/knowledge/file?path=${encodeURIComponent(file.path)}`);
+        navigate(mdEditorUrl(file.path, { preview: true }));
       } catch {
         // 链接指向的文件不在库里（或者已被移除）——保持安静，不打断页面
       }

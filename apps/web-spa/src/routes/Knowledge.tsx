@@ -10,6 +10,7 @@ import {
 } from '../lib/adapter/types';
 import { MountedFilesSection } from '../components/MountedFilesSection';
 import { useUserId } from '../lib/auth';
+import { mdEditorUrl } from '../lib/md-path';
 
 /**
  * 知识库 hub —— 「笔记 / 收藏链接 / 本地文件」三类内容的统一入口。
@@ -547,7 +548,7 @@ export function Knowledge() {
                 key={`${it.kind}:${it.id}`}
                 item={it}
                 onOpenNote={(id) => navigate(`/notes/${id}`)}
-                onOpenFile={(path) => navigate(`/knowledge/file?path=${encodeURIComponent(path)}`)}
+                onOpenFile={(path) => navigate(mdEditorUrl(path, { preview: true }))}
               />
             ))}
           </div>

@@ -24,6 +24,7 @@ import { MarkdownView } from '../components/MarkdownView';
 import { parseTocHeadings } from '../lib/markdown-toc';
 import { siblingMdPath } from '../lib/md-path';
 import { usePageScrollLock } from '../lib/use-page-scroll-lock';
+import type { NoteBacklink } from '../lib/adapter/types';
 
 export function MdEditor() {
   const adapter = useAdapter();
@@ -35,7 +36,16 @@ export function MdEditor() {
   const [content, setContent] = useState('');
   const [sizeBytes, setSizeBytes] = useState(0);
   const [encoding, setEncoding] = useState('');
-  const [view, setView] = useState<'edit' | 'preview' | 'split'>('split');
+  // `?mode=preview` opens the file in reading mode (from the knowledge hub /
+  // mounted-file list); `?mode=edit` is used for explicit edits. Anything else
+  // keeps the historical default: split.
+  const initialMode = params.get('mode');
+  const [view, setView] = useState<'edit' | 'preview' | 'split'>(
+    initialMode === 'edit' || initialMode === 'preview' || initialMode === 'split'
+      ? initialMode
+      : 'split',
+  );
+  const [backlinks, setBacklinks] = useState<NoteBacklink[]>([]);
   const [tocOpen, setTocOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +89,33 @@ export function MdEditor() {
       mounted = false;
     };
   }, [adapter]);
+
+  // Navigating between two files keeps this component mounted; honour the
+  // `mode` query param each time it changes.
+  useEffect(() => {
+    const m = params.get('mode');
+    if (m === 'edit' || m === 'preview' || m === 'split') setView(m);
+  }, [params]);
+
+  // Backlinks from notes that reference this file (desktop mounted vault only).
+  useEffect(() => {
+    if (!userId || !path) {
+      setBacklinks([]);
+      return;
+    }
+    let cancelled = false;
+    adapter.mountedFiles
+      .backlinks(userId, path)
+      .then((rows) => {
+        if (!cancelled) setBacklinks(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setBacklinks([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [adapter, userId, path]);
 
   useEffect(() => {
     if (!path) return;
@@ -376,6 +413,40 @@ export function MdEditor() {
           返回
         </button>
       </div>
+
+      {backlinks.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            gap: 10,
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            padding: '6px 12px',
+            borderBottom: '1px solid var(--border, #e5e7eb)',
+            fontSize: 12,
+            color: 'var(--text-muted)',
+          }}
+        >
+          <span>🔗 被这些笔记引用（{backlinks.length}）：</span>
+          {backlinks.map((l) => (
+            <button
+              key={l.note_id}
+              type="button"
+              onClick={() => navigate(`/notes/${l.note_id}`)}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+                fontSize: 12,
+                color: 'var(--accent, #059669)',
+              }}
+            >
+              📄 {l.note_title || '（无标题）'}
+            </button>
+          ))}
+        </div>
+      )}
 
       {banner && (
         <div

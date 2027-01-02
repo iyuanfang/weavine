@@ -38,12 +38,13 @@ const MD_EXTS = new Set(['md', 'markdown']);
  * CodeMirror — see commit `b5bbddb` ("reject binary containers") for the
  * matching backend fix.
  */
-export function mdEditorUrl(originalPath: string): string {
+export function mdEditorUrl(originalPath: string, opts?: { preview?: boolean }): string {
   const lower = originalPath.toLowerCase();
   const ext = lower.includes('.') ? lower.split('.').pop()! : '';
+  const mode = opts?.preview ? '&mode=preview' : '';
   if (MD_EXTS.has(ext)) {
-    return `/md-editor?path=${encodeURIComponent(originalPath)}`;
+    return `/md-editor?path=${encodeURIComponent(originalPath)}${mode}`;
   }
   const sibling = siblingMdPath(originalPath);
-  return `/md-editor?path=${encodeURIComponent(sibling)}&external_path=${encodeURIComponent(originalPath)}`;
+  return `/md-editor?path=${encodeURIComponent(sibling)}&external_path=${encodeURIComponent(originalPath)}${mode}`;
 }

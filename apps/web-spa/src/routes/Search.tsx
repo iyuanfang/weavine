@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { useAdapter } from '../lib/adapter';
 import { useUserId } from '../lib/auth';
+import { mdEditorUrl } from '../lib/md-path';
 
 function useDebouncedValue<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -297,7 +298,7 @@ export function SearchPage() {
               viewAllHref="/knowledge?tab=files"
               items={mountedFiles.map((f) => ({
                 key: f.path,
-                href: `/knowledge/file?path=${encodeURIComponent(f.path)}`,
+                href: mdEditorUrl(f.path, { preview: true }),
                 title: f.title,
                 meta: f.folder_path,
               }))}

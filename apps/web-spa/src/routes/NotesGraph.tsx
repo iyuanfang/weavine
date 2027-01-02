@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { MobileMenuButton } from '../components/MobileMenuButton';
 import { useAdapter } from '../lib/adapter';
 import { useUserId } from '../lib/auth';
+import { mdEditorUrl } from '../lib/md-path';
 import type { NotesGraphNode, NotesGraphResponse } from '../lib/adapter/types';
 
 /**
@@ -317,7 +318,7 @@ export function NotesGraphPage() {
 
   const openNode = (node: NotesGraphNode) => {
     if (node.entity_type === 'file') {
-      navigate(`/knowledge/file?path=${encodeURIComponent(node.id)}`);
+      navigate(mdEditorUrl(node.id, { preview: true }));
     } else {
       navigate(`/notes/${node.id}`);
     }
