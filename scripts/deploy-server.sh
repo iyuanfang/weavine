@@ -91,13 +91,16 @@ verify() {
         -H 'Content-Type: application/json' \
         -d '{"email":"pesome@gmail.com","password":"kejukeji1","device":{"name":"deploy-verify","os":"linux","app_version":"0.0.0"}}')
     local token
-    token=$(echo "$login" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
+    # Decode explicitly as UTF-8: on Windows the pipe hands python the OEM code page,
+    # and the JSON contains Chinese titles -> json.load raises and the smoke test
+    # reports a failure that never happened on the server.
+    token=$(echo "$login" | PYTHONIOENCODING=utf-8 python3 -c 'import sys,json; d=json.loads(sys.stdin.buffer.read().decode("utf-8","replace")); print(d.get("access_token",""))' 2>/dev/null || true)
     [ -n "$token" ] || { echo "✗ FAIL — no token"; return 1; }
     echo "    ✓ token length=${#token}"
 
     echo "--- (c) notes list carries entity_types (notes filter feature) ---"
     curl -sS -m 10 "$APP_BASE_URL/api/notes" -H "Authorization: Bearer $token" \
-        | python3 -c 'import sys,json; d=json.load(sys.stdin); print("    ✓", len(d["items"]), "notes; entity_types present:", "entity_types" in (d["items"][0] if d["items"] else {}))'
+        | PYTHONIOENCODING=utf-8 python3 -c 'import sys,json; d=json.loads(sys.stdin.buffer.read().decode("utf-8","replace")); print("    ✓", len(d["items"]), "notes; entity_types present:", "entity_types" in (d["items"][0] if d["items"] else {}))'
     echo "✓ deploy verified"
 }
 
