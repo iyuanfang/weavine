@@ -479,6 +479,14 @@ export function Knowledge() {
               >
                 🕸️ 图谱
               </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => navigate('/notes')}
+                title="笔记列表（按关联实体筛选）"
+              >
+                全部笔记
+              </button>
               <button type="button" className="btn btn-secondary" onClick={() => navigate('/notes/new')}>
                 + 新建笔记
               </button>
@@ -539,7 +547,7 @@ export function Knowledge() {
                 key={`${it.kind}:${it.id}`}
                 item={it}
                 onOpenNote={(id) => navigate(`/notes/${id}`)}
-                onOpenFile={(path) => navigate(`/knowledge?tab=files&open=${encodeURIComponent(path)}`)}
+                onOpenFile={(path) => navigate(`/knowledge/file?path=${encodeURIComponent(path)}`)}
               />
             ))}
           </div>

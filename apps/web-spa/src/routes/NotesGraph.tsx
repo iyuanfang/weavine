@@ -317,7 +317,7 @@ export function NotesGraphPage() {
 
   const openNode = (node: NotesGraphNode) => {
     if (node.entity_type === 'file') {
-      navigate(`/knowledge?open=${encodeURIComponent(node.id)}`);
+      navigate(`/knowledge/file?path=${encodeURIComponent(node.id)}`);
     } else {
       navigate(`/notes/${node.id}`);
     }

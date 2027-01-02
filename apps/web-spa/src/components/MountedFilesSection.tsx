@@ -7,7 +7,6 @@ import { useUserId } from '../lib/auth';
 import {
   type IndexedFile,
   type MountedFolderInfo,
-  type NoteBacklink,
 } from '../lib/adapter/types';
 
 /**
@@ -16,6 +15,9 @@ import {
  * 用户把已有的 md 笔记库（Obsidian/手写/任何工具产出的 .md 文件）原位挂载，
  * 织遇扫描建索引（标题/标签/mtime/正文缓存），知识库搜索统一覆盖
  * 「链接收藏 + 挂载文件」两类。文件永远不被织遇移动/改名/重写。
+ *
+ * 点文件标题直接**导航**到文件阅读页（/knowledge/file?path=），不再弹 modal：
+ * modal 每次都要等列表 + 索引刷新，打开慢且挡内容。
  */
 export function MountedFilesSection() {
   const adapter = useAdapter();
@@ -25,14 +27,12 @@ export function MountedFilesSection() {
   const [files, setFiles] = useState<IndexedFile[]>([]);
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [reader, setReader] = useState<{ path: string; title: string; text: string } | null>(null);
-  const [backlinks, setBacklinks] = useState<NoteBacklink[]>([]);
   const [searchParams] = useSearchParams();
   const wikiTarget = searchParams.get('wiki');
   const openTarget = searchParams.get('open');
   const handledTarget = useRef<string | null>(null);
+  const lastScanRef = useRef(0);
 
   const isDesktop = isTauri;
 
@@ -78,6 +78,7 @@ export function MountedFilesSection() {
     setBusy(true);
     try {
       await adapter.mountedFiles.rescan(userId);
+      lastScanRef.current = Date.now();
       await reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -98,13 +99,9 @@ export function MountedFilesSection() {
     }
   };
 
-  const openFile = async (f: IndexedFile) => {
-    try {
-      const text = await adapter.mountedFiles.readFile(userId, f.path);
-      setReader({ path: f.path, title: f.title, text });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
+  /** 点文件标题 → 全页阅读（不是弹窗）。 */
+  const openFile = (f: IndexedFile) => {
+    navigate(`/knowledge/file?path=${encodeURIComponent(f.path)}`);
   };
 
   /** 用织遇自带的 md 编辑器打开这个文件——原位编辑、原位保存，路径不变。 */
@@ -112,12 +109,15 @@ export function MountedFilesSection() {
     navigate(mdEditorUrl(f.path));
   };
 
-  // 外部改动自动进索引：回到页面（focus）时重扫一次。Rust 侧只在 mtime 变化时
-  // 才重读正文，所以这一步只是「走目录 + stat」，不是把整个库再读一遍。
+  // 外部改动自动进索引：回到页面（focus）时最多每 60 秒重扫一次。
+  // Rust 侧只在 mtime 变化时才重读正文，这里只走目录 + stat；但一个几千篇的
+  // 库每次 focus 都扫一遍仍然卡，所以加了节流。
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
   const silentRescan = useCallback(async () => {
     if (!isDesktop) return;
+    if (Date.now() - lastScanRef.current < 60_000) return;
+    lastScanRef.current = Date.now();
     try {
       await adapter.mountedFiles.rescan(userId);
       await reloadRef.current();
@@ -127,19 +127,14 @@ export function MountedFilesSection() {
   }, [adapter, userId, isDesktop]);
 
   useEffect(() => {
-    if (folders.length === 0) return;
-    const t = window.setTimeout(() => void silentRescan(), 400);
-    return () => window.clearTimeout(t);
-  }, [folders.length, silentRescan]);
-
-  useEffect(() => {
     if (!isDesktop) return;
     const onFocus = () => void silentRescan();
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [isDesktop, silentRescan]);
 
-  // 笔记里的 [[file:标题]] / [[路径/带斜杠]] 点进来时打开对应文件。
+  // 笔记里的 [[file:标题]] / [[路径/带斜杠]] 点进来时，解析后直接打开文件页。
+  // `?open=<绝对路径>`（旧链接 / 全局图谱）直接跳。
   useEffect(() => {
     if (!isDesktop) return;
     const target = openTarget ?? wikiTarget;
@@ -149,17 +144,15 @@ export function MountedFilesSection() {
     let cancelled = false;
     (async () => {
       try {
-        // `?open=<path>` 是全局图谱点文件节点过来的，路径一定是索引里的精确
-        // 路径；第一次渲染时文件列表还没加载完，等列表到了再匹配。
-        let file = openTarget
-          ? files.find((f) => f.path === openTarget) ?? null
-          : await adapter.mountedFiles.resolve(userId, target);
-        if (openTarget && !file && files.length === 0) return;
+        if (openTarget) {
+          handledTarget.current = key;
+          navigate(`/knowledge/file?path=${encodeURIComponent(openTarget)}`);
+          return;
+        }
+        const file = await adapter.mountedFiles.resolve(userId, target);
         handledTarget.current = key;
         if (cancelled || !file) return;
-        const text = await adapter.mountedFiles.readFile(userId, file.path);
-        if (cancelled) return;
-        setReader({ path: file.path, title: file.title, text });
+        navigate(`/knowledge/file?path=${encodeURIComponent(file.path)}`);
       } catch {
         // 链接指向的文件不在库里（或者已被移除）——保持安静，不打断页面
       }
@@ -167,27 +160,7 @@ export function MountedFilesSection() {
     return () => {
       cancelled = true;
     };
-  }, [adapter, userId, wikiTarget, openTarget, files, isDesktop]);
-
-  // 反向链接：哪些笔记引用了这个文件。
-  useEffect(() => {
-    if (!reader) {
-      setBacklinks([]);
-      return;
-    }
-    let cancelled = false;
-    adapter.mountedFiles
-      .backlinks(userId, reader.path)
-      .then((rows) => {
-        if (!cancelled) setBacklinks(rows);
-      })
-      .catch(() => {
-        if (!cancelled) setBacklinks([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [adapter, userId, reader]);
+  }, [adapter, userId, wikiTarget, openTarget, navigate, isDesktop]);
 
   if (!isDesktop) return null;
 
@@ -305,93 +278,6 @@ export function MountedFilesSection() {
           文件不搬家、不被修改，织遇只建索引供搜索。
         </div>
       )}
-
-      {reader && (
-        <div
-          style={{
-            position: 'fixed', inset: 0, zIndex: 210, background: 'rgba(0,0,0,0.4)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
-          }}
-          onClick={() => setReader(null)}
-        >
-          <div
-            style={{
-              background: 'var(--surface, #fff)', maxWidth: 720, width: '100%',
-              maxHeight: '85vh', overflowY: 'auto', borderRadius: 12, padding: 24,
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12, gap: 8 }}>
-              <strong style={{ wordBreak: 'break-all' }}>{reader.title}</strong>
-              <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setReader(null);
-                    navigate(mdEditorUrl(reader.path));
-                  }}
-                  title="用编辑器打开，原位保存"
-                >
-                  编辑
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReader(null)}
-                  style={{ background: 'none', border: 'none', fontSize: 18, cursor: 'pointer' }}
-                >
-                  ✕
-                </button>
-              </span>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted, #6b7280)', wordBreak: 'break-all', marginBottom: 12 }}>
-              {reader.path}
-            </div>
-            {backlinks.length > 0 && (
-              <div
-                style={{
-                  marginBottom: 12, padding: '8px 10px', borderRadius: 8,
-                  background: 'var(--surface-muted, #f8fafc)', fontSize: 13,
-                }}
-              >
-                <div style={{ fontWeight: 600, marginBottom: 4 }}>🔗 被这些笔记引用（{backlinks.length}）</div>
-                {backlinks.map((l) => (
-                  <button
-                    key={l.note_id}
-                    type="button"
-                    onClick={() => {
-                      setReader(null);
-                      navigate(`/notes/${l.note_id}`);
-                    }}
-                    style={{
-                      display: 'block', width: '100%', textAlign: 'left',
-                      background: 'none', border: 'none', padding: '3px 0',
-                      cursor: 'pointer', fontSize: 13, color: 'var(--accent, #059669)',
-                    }}
-                  >
-                    📄 {l.note_title}
-                    {l.snippet && (
-                      <span style={{ color: 'var(--text-muted, #9ca3af)' }}>
-                        {' '}
-                        — {l.snippet.slice(0, 60)}…
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div style={{ whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.7 }}>{reader.text}</div>
-          </div>
-        </div>
-      )}
-
-      {expanded && null}
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        style={{ display: 'none' }}
-        aria-hidden
-      />
     </div>
   );
 }

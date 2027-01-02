@@ -373,15 +373,16 @@ pub fn hub(
     };
 
     // 3. 挂载文件（桌面专属；表可能还没建）
+    //
+    // 只取元数据，不读 content_cache —— 挂载库动辄几千个文件，之前这里把每篇
+    // 正文都拉进内存（再小写化做匹配），打开知识库时要读几十 MB，这就是
+    // 「打开文件会卡」的来源。正文匹配放到下面按需走 SQL LIKE / FTS 臂。
     let _ = crate::business::mounted_files::ensure_tables(conn);
-    let files: Vec<(crate::models::IndexedFile, String)> =
-        crate::business::mounted_files::list_indexed_with_content(conn, user_id)
-            .unwrap_or_default();
+    let files = crate::business::mounted_files::list_indexed(conn, user_id).unwrap_or_default();
 
     let mut all: Vec<HubItem> = Vec::new();
     let mut note_text: Vec<(String, String)> = Vec::new();
     let mut link_text: Vec<(String, String)> = Vec::new();
-    let mut file_text: Vec<(String, String)> = Vec::new();
 
     for (id, title, body, updated_at, supersedes_id, superseded_at) in notes {
         let title = if title.trim().is_empty() {
@@ -421,11 +422,7 @@ pub fn hub(
             supersedes_id,
         });
     }
-    for (f, content) in files {
-        file_text.push((
-            f.path.clone(),
-            format!("{} {} {}", f.title, f.tags, content).to_lowercase(),
-        ));
+    for f in files {
         let updated_at = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(f.mtime_ms)
             .map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
             .unwrap_or_default();
@@ -433,7 +430,8 @@ pub fn hub(
             kind: "file".to_string(),
             id: f.path.clone(),
             title: f.title.clone(),
-            snippet: collapse_ws(&content, 160),
+            // 正文不预读；只有搜索命中时才值得看摘要。
+            snippet: String::new(),
             url: None,
             tags: parse_tags(&f.tags),
             subtitle: Some(crate::business::mounted_files::relative_link_key(&f)),
@@ -455,11 +453,13 @@ pub fn hub(
             .filter(|(_, t)| t.contains(&needle))
             .map(|(id, _)| id.clone())
             .collect();
-        let like_files: Vec<String> = file_text
-            .iter()
-            .filter(|(_, t)| t.contains(&needle))
-            .map(|(id, _)| id.clone())
-            .collect();
+        // SQL LIKE over title/tags/content_cache — no content loaded into Rust.
+        let like_files: Vec<String> =
+            crate::business::mounted_files::search_indexed(conn, user_id, q)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|f| f.path)
+                .collect();
 
         // FTS5 trigram arm (3+ chars only; unavailable on exotic SQLite builds)
         let mut fts_notes: Vec<String> = Vec::new();

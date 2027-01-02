@@ -40,6 +40,7 @@ import ArchivePage from './routes/Archive';
 import { NotesList } from './routes/NotesList';
 import { NotesGraphPage } from './routes/NotesGraph';
 import { Knowledge } from './routes/Knowledge';
+import { KnowledgeFilePage } from './routes/KnowledgeFile';
 import { NoteNew, NoteDetail } from './routes/NoteDetail';
 import { MdEditor } from './routes/MdEditor';
 
@@ -99,6 +100,7 @@ export const routes: AppRoute[] = [
   { path: '/notes/graph', Component: NotesGraphPage, label: 'NotesGraph' },
   { path: '/notes/:id', Component: NoteDetail, label: 'NoteDetail' },
   { path: '/knowledge', Component: Knowledge, label: 'Knowledge' },
+  { path: '/knowledge/file', Component: KnowledgeFilePage, label: 'KnowledgeFile' },
   { path: '/md-editor', Component: MdEditor, label: 'MdEditor' },
   { path: '/graph/:entityType/:entityId', Component: GraphView, label: 'GraphView' },
   { path: '/graph-mobile', Component: MobileGraphPage, label: 'MobileGraph' },

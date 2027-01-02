@@ -14,7 +14,7 @@ const primaryTabs: PrimaryTab[] = [
   { to: '/contacts', label: '人脉', icon: 'contacts', end: false },
   { to: '/actions', label: '待办', icon: 'actions', end: false },
   { to: '/calendar', label: '日程', icon: 'calendar', end: false },
-  { to: '/notes', label: '笔记', icon: 'note', end: false },
+  { to: '/knowledge', label: '知识库', icon: 'note', end: false },
 ];
 
 function isFullScreenRoute(pathname: string): boolean {

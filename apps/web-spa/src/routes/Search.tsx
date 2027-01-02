@@ -297,7 +297,7 @@ export function SearchPage() {
               viewAllHref="/knowledge?tab=files"
               items={mountedFiles.map((f) => ({
                 key: f.path,
-                href: `/knowledge?tab=files&open=${encodeURIComponent(f.path)}`,
+                href: `/knowledge/file?path=${encodeURIComponent(f.path)}`,
                 title: f.title,
                 meta: f.folder_path,
               }))}

@@ -16,7 +16,6 @@ const navItems = [
   { to: '/contacts', label: '联系人', icon: '👥' },
   { to: '/actions', label: '待办', icon: '✅' },
   { to: '/calendar', label: '日程', icon: '📅' },
-  { to: '/notes', label: '笔记', icon: '📝' },
   { to: '/knowledge', label: '知识库', icon: '📚' },
   { to: '/projects', label: '项目', icon: '📁' },
   { to: '/tags', label: '标签', icon: '🏷️' },
@@ -25,7 +24,7 @@ const navItems = [
 ];
 
 // Bottom-nav tabs — on mobile the drawer must not repeat these four.
-const MOBILE_TAB_PATHS = new Set(['/today', '/contacts', '/actions', '/calendar', '/notes']);
+const MOBILE_TAB_PATHS = new Set(['/today', '/contacts', '/actions', '/calendar', '/knowledge']);
 
 function useIsMobile(): boolean {
   const [mobile, setMobile] = useState(
