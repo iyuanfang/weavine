@@ -458,6 +458,7 @@ pub fn run() {
             note::update_note,
             note::delete_note,
             note::list_note_backlinks,
+            note::list_note_successors,
             note::list_note_entities,
             knowledge::hub_list,
             knowledge::list_knowledge,

@@ -184,6 +184,33 @@ pub fn delete(conn: &Connection, user_id: &str, id: &str) -> rusqlite::Result<bo
     Ok(n > 0)
 }
 
+/// 更正链的下一跳：哪些笔记取代了这条（`supersedes_id = 本条`）。
+///
+/// 这是「更正」在 UI 上的落点：旧笔记上给出「已被 X 取代，点这里看新版本」。
+pub fn list_successors(
+    conn: &Connection,
+    user_id: &str,
+    note_id: &str,
+) -> rusqlite::Result<Vec<NoteBacklink>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, title, substr(body, 1, 200), updated_at FROM Note \
+         WHERE supersedes_id = ?1 AND user_id = ?2 AND deleted_at IS NULL \
+         ORDER BY updated_at DESC",
+    )?;
+    let rows = stmt
+        .query_map(params![note_id, user_id], |row| {
+            Ok(NoteBacklink {
+                note_id: row.get(0)?,
+                note_title: row.get(1)?,
+                snippet: row.get(2)?,
+                updated_at: row.get(3)?,
+            })
+        })?
+        .filter_map(|r| r.ok())
+        .collect::<Vec<NoteBacklink>>();
+    Ok(rows)
+}
+
 pub fn list_backlinks(
     conn: &Connection,
     user_id: &str,
@@ -231,4 +258,100 @@ pub fn list_note_entities(
         .filter_map(|r| r.ok())
         .collect::<Vec<NoteEntityLink>>();
     Ok(rows)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE Note (
+                id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
+                body TEXT NOT NULL DEFAULT '', archived_at TEXT, created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL, imported_from TEXT, imported_at TEXT, deleted_at TEXT,
+                supersedes_id TEXT, superseded_at TEXT);
+             CREATE TABLE NoteEntity (
+                id TEXT NOT NULL PRIMARY KEY, note_id TEXT NOT NULL, user_id TEXT NOT NULL,
+                entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, created_at TEXT NOT NULL);",
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn creating_a_note_that_supersedes_another_marks_the_old_one_outdated() {
+        let conn = db();
+        let old = create(
+            &conn,
+            "u",
+            &CreateNoteInput {
+                user_id: "u".into(),
+                title: "旧结论".into(),
+                body: "原始内容".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let new = create(
+            &conn,
+            "u",
+            &CreateNoteInput {
+                user_id: "u".into(),
+                title: "新结论".into(),
+                body: "更正后的内容".into(),
+                supersedes_id: Some(old.id.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        assert_eq!(new.supersedes_id.as_deref(), Some(old.id.as_str()));
+        let old_after = get(&conn, "u", &old.id).unwrap().unwrap();
+        assert!(
+            old_after.superseded_at.is_some(),
+            "the replaced note must be marked outdated"
+        );
+
+        // The correction chain is walkable in the other direction too.
+        let successors = list_successors(&conn, "u", &old.id).unwrap();
+        assert_eq!(successors.len(), 1);
+        assert_eq!(successors[0].note_id, new.id);
+        assert_eq!(successors[0].note_title, "新结论");
+    }
+
+    #[test]
+    fn supersede_does_not_cross_users() {
+        let conn = db();
+        let mine = create(
+            &conn,
+            "u",
+            &CreateNoteInput {
+                user_id: "u".into(),
+                title: "我的".into(),
+                body: "x".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let other = create(
+            &conn,
+            "other",
+            &CreateNoteInput {
+                user_id: "other".into(),
+                title: "别人的".into(),
+                body: "x".into(),
+                supersedes_id: Some(mine.id.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mine_after = get(&conn, "u", &mine.id).unwrap().unwrap();
+        assert!(
+            mine_after.superseded_at.is_none(),
+            "another user's correction must not touch my note"
+        );
+        assert!(list_successors(&conn, "u", &mine.id).unwrap().is_empty());
+        assert_eq!(list_successors(&conn, "other", &other.id).unwrap().len(), 0);
+    }
 }

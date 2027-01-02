@@ -188,6 +188,7 @@ import type {
   Event,
   Interaction,
   Note,
+  NoteBacklink,
   NoteEntityLink,
   Project,
 } from '../lib/adapter/types';
@@ -676,6 +677,7 @@ export function NoteDetail() {
   const rosters = useEntityRosters();
   const [searchParams] = useSearchParams();
   const [note, setNote] = useState<Note | null | undefined>(undefined);
+  const [successors, setSuccessors] = useState<NoteBacklink[]>([]);
   const noteTitles = useNoteTitles(userId, Boolean(userId) && Boolean(note));
   // 挂载文件的标题也进 [[ 补全：笔记可以直接链到文件库里的文件。
   const mountedFileTitles = useMountedFileTitles(userId, Boolean(userId) && Boolean(note));
@@ -766,9 +768,11 @@ export function NoteDetail() {
     Promise.all([
       adapter.notes.get(userId, id),
       adapter.notes.listEntityLinks(userId, id),
-    ]).then(([n, ls]) => {
+      adapter.notes.listSuccessors(userId, id),
+    ]).then(([n, ls, succ]) => {
       if (cancelled) return;
       setNote(n);
+      setSuccessors(succ);
       if (n) {
         setDraftTitle(n.title);
         setDraftBody(n.body);
@@ -840,6 +844,27 @@ if ((e.metaKey || e.ctrlKey) && e.key === 'e' && !e.shiftKey && !e.altKey) {
     await persist({ force: true });
     await adapter.notes.delete(userId, id);
     navigate(fromParam || '/notes');
+  };
+
+  // 「更正」：复制当前内容新建一条笔记，并把旧条目标记为过时（supersede 链）。
+  // 旧笔记不会被删除——它仍是历史，只是检索时会带上「已过时」并指向新版本。
+  const [correcting, setCorrecting] = useState(false);
+  const onCorrect = async () => {
+    if (!userId || !id || !note || correcting) return;
+    setCorrecting(true);
+    try {
+      await persist({ force: true });
+      const created = await adapter.notes.create(userId, {
+        title: draftTitle.trim() || note.title || '（无标题）',
+        body: draftBody,
+        entity_links: draftLinks,
+        supersedes_id: id,
+      });
+      navigate(`/notes/${created.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setCorrecting(false);
+    }
   };
 
 
@@ -947,6 +972,15 @@ if ((e.metaKey || e.ctrlKey) && e.key === 'e' && !e.shiftKey && !e.altKey) {
             >
               导出文件
             </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void onCorrect()}
+              disabled={correcting}
+              title="基于当前内容新建一条更正版本，这条会被标记为「已过时」"
+            >
+              {correcting ? '创建中…' : '创建更正'}
+            </button>
             <ShareButton entityType="note" entityId={id as string} />
             <button type="button" className="btn btn-danger" onClick={onDelete}>
               删除
@@ -961,6 +995,34 @@ if ((e.metaKey || e.ctrlKey) && e.key === 'e' && !e.shiftKey && !e.altKey) {
         detailLabel="详情"
         graphLabel="🕸️ 关系图"
       />
+
+      {(successors.length > 0 || note.superseded_at) && (
+        <div
+          className="card"
+          style={{
+            marginTop: 12,
+            padding: '10px 14px',
+            fontSize: 13,
+            color: 'var(--text, #1f2937)',
+            borderLeft: '3px solid #f59e0b',
+          }}
+        >
+          {successors.length > 0 ? (
+            <>
+              <strong>这条已被更新：</strong>
+              {successors.map((s) => (
+                <span key={s.note_id} style={{ marginLeft: 8 }}>
+                  <Link to={`/notes/${s.note_id}`} style={{ color: 'var(--accent, #059669)' }}>
+                    {s.note_title || '（无标题）'}
+                  </Link>
+                </span>
+              ))}
+            </>
+          ) : (
+            <span>这条已被标记为过时（更正链上的旧版本），检索时会带上「已过时」标记。</span>
+          )}
+        </div>
+      )}
 
       {tab === 'detail' && (
       <div className="note-detail__edit">

@@ -521,6 +521,12 @@ export class HttpAdapter implements PRMAdapter {
         'GET',
         `/api/notes/${note_id}/entities`,
       ),
+    listSuccessors: (_user_id: string, note_id: string): Promise<NoteBacklink[]> =>
+      request<NoteBacklink[]>(
+        this.baseUrl,
+        'GET',
+        `/api/notes/${note_id}/successors`,
+      ),
   };
 
   knowledge = {

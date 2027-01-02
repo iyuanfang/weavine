@@ -43,6 +43,16 @@ pub fn delete_note(db: State<Database>, input: DeleteNoteInput) -> Result<bool, 
     business::note::delete(&conn, &input.user_id, &input.id).map_err(|e| e.to_string())
 }
 
+/// 哪些笔记取代了这条（更正链的下一跳）。
+#[tauri::command]
+pub fn list_note_successors(
+    db: State<Database>,
+    input: NoteSuccessorsInput,
+) -> Result<Vec<NoteBacklink>, String> {
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    business::note::list_successors(&conn, &input.user_id, &input.note_id).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn list_note_backlinks(
     db: State<Database>,

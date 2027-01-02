@@ -355,6 +355,38 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// 哪些笔记取代了这条（更正链的下一跳）。
+pub async fn list_successors(
+    headers: HeaderMap,
+    State(pool): State<Arc<PgPool>>,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<NoteBacklink>>, (StatusCode, String)> {
+    let user_id = extract_auth(&headers, pool.as_ref()).await?;
+    let rows = sqlx::query(
+        "SELECT id, title, substr(body, 1, 200), updated_at FROM note \
+         WHERE supersedes_id = $1 AND user_id = $2 AND deleted_at IS NULL \
+         ORDER BY updated_at DESC",
+    )
+    .bind(&id)
+    .bind(&user_id)
+    .fetch_all(&*pool)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("query: {e}")))?;
+    let successors = rows
+        .into_iter()
+        .map(|row| {
+            use sqlx::Row;
+            NoteBacklink {
+                note_id: row.get(0),
+                note_title: row.get(1),
+                snippet: row.get(2),
+                updated_at: row.get(3),
+            }
+        })
+        .collect();
+    Ok(Json(successors))
+}
+
 pub async fn list_backlinks(
     headers: HeaderMap,
     State(pool): State<Arc<PgPool>>,

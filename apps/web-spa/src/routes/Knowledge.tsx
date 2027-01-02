@@ -77,6 +77,7 @@ const emptyForm = {
   summary: '',
   text: '',
   site_name: '',
+  supersedes_id: '',
 };
 
 function HubCard({
@@ -345,6 +346,22 @@ export function Knowledge() {
       summary: item.summary,
       text: '',
       site_name: item.site_name ?? '',
+      supersedes_id: '',
+    });
+    setComposerOpen(true);
+  };
+
+  // 「更正」：基于这条收藏新建一条修正版，旧条目被标记为过时。
+  const openCorrect = (item: Knowledge) => {
+    setEditing(null);
+    setForm({
+      url: item.url,
+      title: item.title,
+      tags: knowledgeTags(item).join(', '),
+      summary: item.summary,
+      text: '',
+      site_name: item.site_name ?? '',
+      supersedes_id: item.id,
     });
     setComposerOpen(true);
   };
@@ -396,6 +413,7 @@ export function Knowledge() {
           site_name: form.site_name || null,
           source: form.url.includes('mp.weixin.qq.com') ? 'wechat' : 'manual',
           text: form.text || undefined,
+          supersedes_id: form.supersedes_id || null,
         });
       }
       setComposerOpen(false);
@@ -556,6 +574,14 @@ export function Knowledge() {
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                     <button type="button" className="btn" onClick={() => openEdit(item)}>
                       标签
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => openCorrect(item)}
+                      title="基于这条收藏新建一个修正版，这条会被标记为「已过时」"
+                    >
+                      更正
                     </button>
                     <button type="button" className="btn" onClick={() => void openOriginal(item)}>
                       原文

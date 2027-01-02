@@ -412,6 +412,12 @@ export class TauriAdapter implements PRMAdapter {
         input: { user_id, note_id },
       });
     },
+    listSuccessors: async (_user_id: string, note_id: string): Promise<NoteBacklink[]> => {
+      const user_id = await this.userIdReady;
+      return invoke<NoteBacklink[]>('list_note_successors', {
+        input: { user_id, note_id },
+      });
+    },
   };
 
   knowledge = {

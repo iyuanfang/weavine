@@ -812,6 +812,13 @@ pub struct GetNoteInput {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NoteSuccessorsInput {
+    #[serde(default)]
+    pub user_id: String,
+    pub note_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeleteNoteInput {
     #[serde(default)]
     pub user_id: String,

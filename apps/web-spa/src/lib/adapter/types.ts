@@ -463,6 +463,8 @@ export interface CreateNoteInput {
   title: string;
   body: string;
   entity_links?: NoteEntityLink[];
+  /** 更正链：这条笔记取代的旧笔记 id（旧笔记会被标记为「已过时」）。 */
+  supersedes_id?: string | null;
 }
 
 export interface UpdateNoteInput {
@@ -511,6 +513,8 @@ export interface CreateKnowledgeInput {
   source?: string;
   site_name?: string | null;
   text?: string | null;
+  /** 更正链：这条收藏取代的旧条目 id（旧条目会被标记为「已过时」）。 */
+  supersedes_id?: string | null;
 }
 
 export interface UpdateKnowledgeInput {
@@ -801,6 +805,8 @@ export interface PRMAdapter {
     delete(user_id: string, id: string): Promise<boolean>;
     listBacklinks(user_id: string, entity_type: string, entity_id: string): Promise<NoteBacklink[]>;
     listEntityLinks(user_id: string, note_id: string): Promise<NoteEntityLink[]>;
+    /** 哪些笔记取代了这条（更正链的下一跳）。 */
+    listSuccessors(user_id: string, note_id: string): Promise<NoteBacklink[]>;
   };
 
   /** Collected links + downloaded original text. */

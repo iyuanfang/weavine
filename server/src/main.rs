@@ -120,6 +120,7 @@ async fn main() {
         .route("/api/notes/backlinks", get(handlers::note::list_backlinks))
         .route("/api/notes/:id", get(handlers::note::get).put(handlers::note::update).delete(handlers::note::delete))
         .route("/api/notes/:id/entities", get(handlers::note::list_entity_links))
+        .route("/api/notes/:id/successors", get(handlers::note::list_successors))
         // Local knowledge base (collected links; original text stays on device)
         .route("/api/knowledge", get(handlers::knowledge::list).post(handlers::knowledge::create))
         .route("/api/knowledge/extract", post(handlers::knowledge::extract))
