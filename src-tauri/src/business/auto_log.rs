@@ -140,13 +140,24 @@ mod tests {
         .unwrap();
     }
 
+    /// An event end timestamp inside the auto-log window.
+    ///
+    /// The window is relative to *now* (`julianday('now') - N days`), so a
+    /// hard-coded date silently falls out of it as time passes - these tests
+    /// used to pass only while "now" was close to 2026-08-20. Derive the
+    /// timestamp from the clock instead.
+    fn recent_end_at() -> String {
+        (chrono::Utc::now() - chrono::Duration::hours(1))
+            .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .to_string()
+    }
     #[test]
     fn does_not_write_interactions() {
         let conn = fresh_db();
         make_user(&conn, "u1");
         make_contact(&conn, "c1", "u1");
         make_contact(&conn, "c2", "u1");
-        make_event(&conn, "e1", "u1", "2026-08-20T10:00:00.000Z");
+        make_event(&conn, "e1", "u1", &recent_end_at());
         add_participant(&conn, "e1", "u1", "c1");
         add_participant(&conn, "e1", "u1", "c2");
 
@@ -163,7 +174,7 @@ mod tests {
         let conn = fresh_db();
         make_user(&conn, "u1");
         make_contact(&conn, "c1", "u1");
-        make_event(&conn, "e1", "u1", "2026-08-20T10:00:00.000Z");
+        make_event(&conn, "e1", "u1", &recent_end_at());
         add_participant(&conn, "e1", "u1", "c1");
 
         assert_eq!(run(&conn, 7 * 86_400).unwrap(), 1);
@@ -175,7 +186,7 @@ mod tests {
         let conn = fresh_db();
         make_user(&conn, "u1");
         make_contact(&conn, "c1", "u1");
-        make_event(&conn, "e1", "u1", "2026-08-20T10:00:00.000Z");
+        make_event(&conn, "e1", "u1", &recent_end_at());
         add_participant(&conn, "e1", "u1", "c1");
         conn.execute(
             "UPDATE \"Event\" SET archived_at = CURRENT_TIMESTAMP WHERE id = 'e1'",
@@ -191,7 +202,7 @@ mod tests {
         let conn = fresh_db();
         make_user(&conn, "u1");
         make_contact(&conn, "c1", "u1");
-        make_event(&conn, "e1", "u1", "2026-08-20T10:00:00.000Z");
+        make_event(&conn, "e1", "u1", &recent_end_at());
 
         assert_eq!(run(&conn, 7 * 86_400).unwrap(), 0);
     }
@@ -212,7 +223,8 @@ mod tests {
         let conn = fresh_db();
         make_user(&conn, "u1");
         make_contact(&conn, "c1", "u1");
-        make_event(&conn, "e1", "u1", "2026-08-20T10:00:00.000Z");
+        let end_at = recent_end_at();
+        make_event(&conn, "e1", "u1", &end_at);
         add_participant(&conn, "e1", "u1", "c1");
 
         run(&conn, 7 * 86_400).unwrap();
@@ -223,6 +235,6 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert!(last.starts_with("2026-08-20T10:00:00"));
+        assert_eq!(last, end_at);
     }
 }

@@ -44,6 +44,24 @@ pub(crate) fn data_dir() -> Result<PathBuf, String> {
 
 // Mirrors db::get_db_path() so the files:// protocol handler and upload
 // resolve to the same directory tree.
+/// Platform data-dir parent (the equivalent of `dirs::data_dir()`), with a
+/// `WEAVINE_DATA_DIR` override.
+///
+/// The override exists because the media tests sandbox the path by redirecting
+/// `XDG_DATA_HOME` — a Unix-only convention. On Windows `dirs::data_dir()` is a
+/// Known Folder that ignores env vars entirely, so without this the tests wrote
+/// into the real `%APPDATA%\com.weavine.desktop` and still failed the sandbox
+/// assertion.
+fn data_base_dir() -> PathBuf {
+    if let Ok(p) = std::env::var("WEAVINE_DATA_DIR") {
+        let t = p.trim();
+        if !t.is_empty() {
+            return PathBuf::from(t);
+        }
+    }
+    dirs::data_dir().unwrap_or_else(|| PathBuf::from("."))
+}
+
 fn media_base_dir() -> PathBuf {
     if let Some(base) = crate::install_id::app_data_dir() {
         return base;
@@ -54,17 +72,12 @@ fn media_base_dir() -> PathBuf {
     }
     #[cfg(not(target_os = "android"))]
     {
-        dirs::data_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(crate::android_data_dir_name())
+        data_base_dir().join(crate::android_data_dir_name())
     }
 }
 
 fn legacy_base_dir() -> PathBuf {
-    dirs::data_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("Weavine")
-        .join("avatars")
+    data_base_dir().join("Weavine").join("avatars")
 }
 
 // One-shot migration for the v1.0.x → v1.0.14 path rename. Idempotent.
@@ -506,11 +519,18 @@ mod tests {
     fn with_xdg<F: FnOnce()>(sandbox: &PathBuf, f: F) {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let prev = std::env::var_os("XDG_DATA_HOME");
+        let prev_override = std::env::var_os("WEAVINE_DATA_DIR");
         std::env::set_var("XDG_DATA_HOME", sandbox);
+        // Windows ignores XDG_DATA_HOME; WEAVINE_DATA_DIR is the cross-platform sandbox.
+        std::env::set_var("WEAVINE_DATA_DIR", sandbox);
         f();
         match prev {
             Some(v) => std::env::set_var("XDG_DATA_HOME", v),
             None => std::env::remove_var("XDG_DATA_HOME"),
+        }
+        match prev_override {
+            Some(v) => std::env::set_var("WEAVINE_DATA_DIR", v),
+            None => std::env::remove_var("WEAVINE_DATA_DIR"),
         }
         let _ = std::fs::remove_dir_all(sandbox);
     }
