@@ -14,7 +14,15 @@ use tauri::State;
 #[tauri::command]
 pub fn hub_list(db: State<Database>, input: HubListInput) -> Result<Vec<HubItem>, String> {
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    business::knowledge::hub(&conn, &input.user_id, input.query.as_deref()).map_err(|e| e.to_string())
+    business::knowledge::hub(
+        &conn,
+        &input.user_id,
+        input.query.as_deref(),
+        input.kind.as_deref(),
+        input.limit.unwrap_or(50),
+        input.offset.unwrap_or(0),
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

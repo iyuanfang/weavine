@@ -575,6 +575,8 @@ export interface MountedFolderInfo {
 }
 
 export interface IndexedFile {
+  /** Not sent by Rust; set client-side to `path` so list dedupe (useInfiniteList) works. */
+  id?: string;
   path: string;
   folder_path: string;
   title: string;
@@ -812,7 +814,7 @@ export interface PRMAdapter {
   /** Collected links + downloaded original text. */
   knowledge: {
     /** 知识库 hub：笔记 + 收藏链接 + 挂载文件（桌面）的统一列表，按 updated_at 倒序。 */
-    hub(user_id: string, query?: string | null): Promise<HubItem[]>;
+    hub(user_id: string, query?: string | null, kind?: string | null, limit?: number | null, offset?: number | null): Promise<HubItem[]>;
     list(user_id: string, query?: string | null, cursor?: string | null): Promise<ListKnowledgeResult>;
     get(user_id: string, id: string): Promise<Knowledge | null>;
     create(user_id: string, input: CreateKnowledgeInput): Promise<Knowledge>;
@@ -834,7 +836,7 @@ export interface PRMAdapter {
     unmount(user_id: string, path: string): Promise<number>;
     listFolders(user_id: string): Promise<MountedFolderInfo[]>;
     rescan(user_id: string): Promise<number>;
-    search(user_id: string, query: string): Promise<IndexedFile[]>;
+    search(user_id: string, query: string, limit?: number | null, offset?: number | null): Promise<IndexedFile[]>;
     readFile(user_id: string, path: string): Promise<string>;
     /** Resolve `[[file:标题]]` / `[[路径/带斜杠]]` to a mounted file. */
     resolve(user_id: string, text: string): Promise<IndexedFile | null>;

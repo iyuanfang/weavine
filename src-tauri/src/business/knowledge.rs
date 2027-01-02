@@ -310,8 +310,14 @@ pub fn hub(
     conn: &Connection,
     user_id: &str,
     query: Option<&str>,
+    kind: Option<&str>,
+    limit: i64,
+    offset: i64,
 ) -> rusqlite::Result<Vec<HubItem>> {
     let q = query.map(str::trim).filter(|s| !s.is_empty());
+    let kind = kind.map(str::trim).filter(|k| matches!(*k, "note" | "link" | "file"));
+    let limit = limit.clamp(1, 500) as usize;
+    let offset = offset.max(0) as usize;
 
     // 1. 笔记（取最近 200 条，过滤在内存里做，方便与 FTS 的词序差异对齐）
     let notes: Vec<(String, String, String, String, Option<String>, Option<String>)> = {
@@ -441,6 +447,12 @@ pub fn hub(
         });
     }
 
+    // 分类 tab（只看笔记 / 只看链接 / 只看文件）：先把全集裁到这一类，
+    // 后面的融合与分页都只在这类里算。
+    if let Some(k) = kind {
+        all.retain(|it| it.kind == k);
+    }
+
     if let Some(q) = q {
         let needle = q.to_lowercase();
         let like_notes: Vec<String> = note_text
@@ -523,13 +535,11 @@ pub fn hub(
                 out.push(it);
             }
         }
-        out.truncate(200);
-        return Ok(out);
+        return Ok(out.into_iter().skip(offset).take(limit).collect());
     }
 
     all.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    all.truncate(200);
-    Ok(all)
+    Ok(all.into_iter().skip(offset).take(limit).collect())
 }
 #[cfg(test)]
 mod tests {
@@ -655,16 +665,66 @@ mod hub_tests {
             [],
         ).unwrap();
 
-        let all = hub(&conn, "u", None).unwrap();
+        let all = hub(&conn, "u", None, None, 200, 0).unwrap();
         assert_eq!(all.len(), 3, "note + link + file");
         let kinds: Vec<&str> = all.iter().map(|i| i.kind.as_str()).collect();
         assert!(kinds.contains(&"note") && kinds.contains(&"link") && kinds.contains(&"file"));
 
-        let rust = hub(&conn, "u", Some("rust")).unwrap();
+        let rust = hub(&conn, "u", Some("rust"), None, 200, 0).unwrap();
         assert_eq!(rust.len(), 3, "query should match title/body/summary/content: {rust:?}");
-        let only_note = hub(&conn, "u", Some("所有权")).unwrap();
+        let only_note = hub(&conn, "u", Some("所有权"), None, 200, 0).unwrap();
         assert_eq!(only_note.len(), 1);
         assert_eq!(only_note[0].kind, "note");
+    }
+
+    #[test]
+    fn hub_paginates_and_filters_by_kind() {
+        let conn = db();
+        for i in 1..=3 {
+            conn.execute(
+                "INSERT INTO Note (id, user_id, title, body, created_at, updated_at) \
+                 VALUES (?1, 'u', ?2, 'body', '2026-01-01T00:00:00.000Z', ?3)",
+                rusqlite::params![
+                    format!("n{i}"),
+                    format!("note {i}"),
+                    format!("2026-01-0{i}T00:00:00.000Z")
+                ],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO Knowledge (id, user_id, title, url, summary, tags, created_at, updated_at) \
+             VALUES ('k1', 'u', 'link', 'https://e.example', '', '[]', '2026-01-05T00:00:00.000Z', '2026-01-05T00:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+
+        // Page 1: newest first (link, then note 3, note 2, note 1) — 2 per page.
+        let page1 = hub(&conn, "u", None, None, 2, 0).unwrap();
+        assert_eq!(page1.len(), 2);
+        assert_eq!(page1[0].id, "k1");
+        assert_eq!(page1[1].id, "n3");
+
+        let page2 = hub(&conn, "u", None, None, 2, 2).unwrap();
+        assert_eq!(page2.len(), 2);
+        assert_eq!(page2[0].id, "n2");
+        assert_eq!(page2[1].id, "n1");
+
+        let page3 = hub(&conn, "u", None, None, 2, 4).unwrap();
+        assert!(page3.is_empty());
+
+        // kind filter: notes only / links only / files only.
+        let notes_only = hub(&conn, "u", None, Some("note"), 50, 0).unwrap();
+        assert_eq!(notes_only.len(), 3);
+        assert!(notes_only.iter().all(|i| i.kind == "note"));
+
+        let links_only = hub(&conn, "u", None, Some("link"), 50, 0).unwrap();
+        assert_eq!(links_only.len(), 1);
+        assert!(files_only_empty(&hub(&conn, "u", None, Some("file"), 50, 0).unwrap()));
+    }
+
+    fn files_only_empty(items: &[HubItem]) -> bool {
+        items.iter().all(|i| i.kind == "file")
     }
 }
 

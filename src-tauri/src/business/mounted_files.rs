@@ -216,15 +216,28 @@ pub fn search_indexed(
     user_id: &str,
     query: &str,
 ) -> rusqlite::Result<Vec<IndexedFile>> {
+    search_indexed_page(conn, user_id, query, 200, 0)
+}
+
+/// 分页版搜索（文件库列表的「下拉加载更多」用）。`query` 为空 = 按 mtime 倒序列出。
+pub fn search_indexed_page(
+    conn: &Connection,
+    user_id: &str,
+    query: &str,
+    limit: i64,
+    offset: i64,
+) -> rusqlite::Result<Vec<IndexedFile>> {
     let like = format!("%{}%", query.trim());
+    let limit = limit.clamp(1, 500);
+    let offset = offset.max(0);
     let mut stmt = conn.prepare(
         "SELECT path, folder_path, title, tags, mtime_ms, size_bytes, missing \
          FROM MountedFileIndex \
          WHERE user_id = ?1 AND missing = 0 \
          AND (?2 = '%%' OR title LIKE ?2 OR tags LIKE ?2 OR content_cache LIKE ?2) \
-         ORDER BY mtime_ms DESC LIMIT 200",
+         ORDER BY mtime_ms DESC LIMIT ?3 OFFSET ?4",
     )?;
-    let rows = stmt.query_map(rusqlite::params![user_id, like], |row| {
+    let rows = stmt.query_map(rusqlite::params![user_id, like, limit, offset], |row| {
         Ok(IndexedFile {
             path: row.get(0)?,
             folder_path: row.get(1)?,

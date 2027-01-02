@@ -53,6 +53,10 @@ pub fn rescan_mounted_folders(db: State<Database>, user_id: String) -> Result<us
 pub struct SearchIndexedInput {
     pub user_id: String,
     pub query: String,
+    #[serde(default)]
+    pub limit: Option<i64>,
+    #[serde(default)]
+    pub offset: Option<i64>,
 }
 
 #[tauri::command]
@@ -61,7 +65,14 @@ pub fn search_indexed_files(
     input: SearchIndexedInput,
 ) -> Result<Vec<IndexedFile>, String> {
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    business::mounted_files::search_indexed(&conn, &input.user_id, &input.query).map_err(|e| e.to_string())
+    business::mounted_files::search_indexed_page(
+        &conn,
+        &input.user_id,
+        &input.query,
+        input.limit.unwrap_or(200),
+        input.offset.unwrap_or(0),
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// 把 `[[file:标题]]` / `[[路径/带斜杠]]` 解析成具体的挂载文件。

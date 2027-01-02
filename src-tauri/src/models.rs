@@ -918,6 +918,14 @@ pub struct HubListInput {
     pub user_id: String,
     #[serde(default)]
     pub query: Option<String>,
+    /// 只取某一类："note" | "link" | "file"；None = 全部三类。
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// 分页：每页条数（默认 50）与偏移。
+    #[serde(default)]
+    pub limit: Option<i64>,
+    #[serde(default)]
+    pub offset: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

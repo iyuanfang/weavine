@@ -394,6 +394,10 @@ pub async fn extract(
 #[derive(Deserialize)]
 pub struct HubQuery {
     pub query: Option<String>,
+    /// 只取某一类："note" | "link" | "file"（web 端没有 file）；None = 全部。
+    pub kind: Option<String>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
 }
 
 fn collapse_ws(s: &str, max: usize) -> String {
@@ -417,6 +421,12 @@ pub async fn hub(
     let user_id = extract_auth(&headers, pool.as_ref()).await?;
     let query = q.query.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let like = query.as_ref().map(|s| format!("%{s}%"));
+    let kind = q
+        .kind
+        .map(|s| s.trim().to_string())
+        .filter(|k| matches!(k.as_str(), "note" | "link" | "file"));
+    let limit = q.limit.unwrap_or(200).clamp(1, 500) as usize;
+    let offset = q.offset.unwrap_or(0).max(0) as usize;
 
     // Two arms, fused with RRF (same shape as the desktop hub):
     //   A. ILIKE substring match — catches short Chinese needles (2 chars).
@@ -467,10 +477,12 @@ pub async fn hub(
             "SELECT id, title, substr(body, 1, 400) AS body, updated_at, superseded_at, supersedes_id \
              FROM note WHERE user_id = $1 AND deleted_at IS NULL AND archived_at IS NULL \
                AND ($2::text IS NULL OR title ILIKE $2 OR body ILIKE $2) \
+               AND ($3::text IS NULL OR $3 = 'note') \
              ORDER BY updated_at DESC LIMIT 200",
         )
         .bind(&user_id)
         .bind(&like)
+        .bind(&kind)
         .fetch_all(&*pool)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("notes: {e}")))?;
@@ -490,10 +502,12 @@ pub async fn hub(
          FROM knowledge WHERE user_id = $1 AND deleted_at IS NULL \
            AND ($2::text IS NULL OR title ILIKE $2 OR url ILIKE $2 \
                 OR summary ILIKE $2 OR tags ILIKE $2) \
+           AND ($3::text IS NULL OR $3 = 'link') \
          ORDER BY updated_at DESC LIMIT 200",
     )
     .bind(&user_id)
     .bind(&like)
+    .bind(&kind)
     .fetch_all(&*pool)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("knowledge: {e}")))?;
@@ -670,11 +684,9 @@ pub async fn hub(
                 ordered.push(item.clone());
             }
         }
-        ordered.truncate(200);
-        return Ok(Json(ordered));
+        return Ok(Json(ordered.into_iter().skip(offset).take(limit).collect()));
     }
 
     items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    items.truncate(200);
-    Ok(Json(items))
+    Ok(Json(items.into_iter().skip(offset).take(limit).collect()))
 }

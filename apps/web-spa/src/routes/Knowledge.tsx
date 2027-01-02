@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useInfiniteList, useScrollSentinel } from '../lib/useInfiniteList';
 import { MobileMenuButton } from '../components/MobileMenuButton';
 import { isTauri, useAdapter } from '../lib/adapter';
 import {
@@ -220,14 +221,19 @@ export function Knowledge() {
 
   const [items, setItems] = useState<Knowledge[]>([]);
   const [loading, setLoading] = useState(false);
-  const [hubItems, setHubItems] = useState<HubItem[]>([]);
-  const [hubLoading, setHubLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<Knowledge | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [reader, setReader] = useState<{ item: Knowledge; text: string } | null>(null);
+
+  // Debounced search term shared by the hub (all/notes tabs) and the links tab.
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedQuery(query.trim()), 200);
+    return () => window.clearTimeout(t);
+  }, [query]);
 
   const reloadLinks = useCallback(
     async (q: string) => {
@@ -246,31 +252,44 @@ export function Knowledge() {
     [adapter, userId],
   );
 
-  const reloadHub = useCallback(
-    async (q: string) => {
-      if (!userId) return;
-      setHubLoading(true);
-      setError(null);
-      try {
-        const result = await adapter.knowledge.hub(userId, q);
-        setHubItems(result);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        setHubLoading(false);
+  // Hub list is paginated — 50 per page, next page loads when the sentinel
+  // scrolls into view. The notes tab asks the backend for kind=note
+  // specifically, so thousands of mounted files cannot starve the notes view.
+  const HUB_PAGE = 50;
+  const hubList = useInfiniteList<HubItem>({
+    fetcher: async (cursor) => {
+      if (!userId || (tab !== 'all' && tab !== 'notes')) {
+        return { items: [], cursor: null, has_more: false };
       }
+      const offset = cursor ? Number(cursor) : 0;
+      const items = await adapter.knowledge.hub(
+        userId,
+        debouncedQuery || null,
+        tab === 'notes' ? 'note' : null,
+        HUB_PAGE,
+        offset,
+      );
+      const more = items.length >= HUB_PAGE;
+      return {
+        items,
+        cursor: more ? String(offset + HUB_PAGE) : null,
+        has_more: more,
+      };
     },
-    [adapter, userId],
-  );
+    resetTrigger: `${userId}|${tab}|${debouncedQuery}|${refreshKey}`,
+  });
+  const hubItems = hubList.items;
+  const hubLoading = hubList.isLoading;
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const q = query.trim();
-      if (tab === 'all' || tab === 'notes') void reloadHub(q);
-      if (tab === 'links') void reloadLinks(q);
-    }, 200);
-    return () => window.clearTimeout(timer);
-  }, [query, tab, refreshKey, reloadHub, reloadLinks]);
+    if (tab === 'links') void reloadLinks(debouncedQuery);
+  }, [tab, debouncedQuery, refreshKey, reloadLinks]);
+
+  const hubSentinelRef = useScrollSentinel(hubList.fetchMore, {
+    enabled: (tab === 'all' || tab === 'notes') && hubItems.length > 0,
+    isLoading: hubList.isLoading,
+    hasMore: hubList.hasMore,
+  });
 
   const quickCollect = useCallback(
     async (payload: SharePayload) => {
@@ -462,9 +481,13 @@ export function Knowledge() {
           <h1 className="page-title">知识库</h1>
           <p className="page-subtitle">
             {tab === 'all' &&
-              (hubLoading ? '加载中…' : `笔记 · 收藏链接${isTauri ? ' · 本地文件' : ''} · 共 ${hubItems.length} 条`)}
+              (hubLoading && hubItems.length === 0
+                ? '加载中…'
+                : `笔记 · 收藏链接${isTauri ? ' · 本地文件' : ''} · 已加载 ${hubItems.length} 条${hubList.hasMore ? '（下拉加载更多）' : ''}`)}
             {tab === 'notes' &&
-              (hubLoading ? '加载中…' : `手写笔记 · 共 ${hubItems.filter((i) => i.kind === 'note').length} 篇`)}
+              (hubLoading && hubItems.length === 0
+                ? '加载中…'
+                : `手写笔记 · 已加载 ${hubItems.filter((i) => i.kind === 'note').length} 篇${hubList.hasMore ? '（下拉加载更多）' : ''}`)}
             {tab === 'links' && `收藏的链接 · 共 ${items.length} 条`}
             {tab === 'files' && '本地 .md 文件夹索引（文件留在原位，织遇只建索引）'}
           </p>
@@ -532,7 +555,7 @@ export function Knowledge() {
 
       {(tab === 'all' || tab === 'notes') && (
         <>
-          {hubLoading && <p style={{ color: 'var(--text-muted)' }}>加载中…</p>}
+          {hubLoading && hubItems.length === 0 && <p style={{ color: 'var(--text-muted)' }}>加载中…</p>}
           {!hubLoading && notesOnly.length === 0 && (
             <div className="card" style={{ color: 'var(--text-muted)' }}>
               {query.trim()
@@ -552,6 +575,18 @@ export function Knowledge() {
               />
             ))}
           </div>
+          {hubList.hasMore && notesOnly.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => void hubList.fetchMore()}
+              disabled={hubLoading}
+              style={{ display: 'block', margin: '12px auto' }}
+            >
+              {hubLoading ? '加载中…' : '加载更多'}
+            </button>
+          )}
+          <div ref={hubSentinelRef} style={{ height: 1 }} />
         </>
       )}
 

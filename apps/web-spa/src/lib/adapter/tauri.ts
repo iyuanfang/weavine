@@ -421,10 +421,22 @@ export class TauriAdapter implements PRMAdapter {
   };
 
   knowledge = {
-    hub: async (_user_id: string, query?: string | null): Promise<HubItem[]> => {
+    hub: async (
+      _user_id: string,
+      query?: string | null,
+      kind?: string | null,
+      limit?: number | null,
+      offset?: number | null,
+    ): Promise<HubItem[]> => {
       const user_id = await this.userIdReady;
       return invoke<HubItem[]>('hub_list', {
-        input: { user_id, query: query?.trim() ? query.trim() : null },
+        input: {
+          user_id,
+          query: query?.trim() ? query.trim() : null,
+          kind: kind ?? null,
+          limit: limit ?? null,
+          offset: offset ?? null,
+        },
       });
     },
     list: async (_user_id: string, query?: string | null, cursor?: string | null): Promise<ListKnowledgeResult> => {
@@ -486,8 +498,10 @@ export class TauriAdapter implements PRMAdapter {
       invoke<MountedFolderInfo[]>('list_mounted_folders', { user_id }),
     rescan: (user_id: string): Promise<number> =>
       invoke<number>('rescan_mounted_folders', { user_id }),
-    search: (user_id: string, query: string): Promise<IndexedFile[]> =>
-      invoke<IndexedFile[]>('search_indexed_files', { input: { user_id, query } }),
+    search: (user_id: string, query: string, limit?: number | null, offset?: number | null): Promise<IndexedFile[]> =>
+      invoke<IndexedFile[]>('search_indexed_files', {
+        input: { user_id, query, limit: limit ?? null, offset: offset ?? null },
+      }),
     readFile: (user_id: string, path: string): Promise<string> =>
       invoke<string>('read_indexed_file', { input: { user_id, path } }),
     resolve: (user_id: string, text: string): Promise<IndexedFile | null> =>

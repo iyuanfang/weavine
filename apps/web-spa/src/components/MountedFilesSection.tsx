@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isTauri, useAdapter } from '../lib/adapter';
 import { mdEditorUrl } from '../lib/md-path';
 import { useUserId } from '../lib/auth';
+import { useInfiniteList, useScrollSentinel } from '../lib/useInfiniteList';
 import {
   type IndexedFile,
   type MountedFolderInfo,
@@ -18,16 +19,21 @@ import {
  *
  * 点文件标题**导航**到 md 编辑器页面并切到预览模式（`/md-editor?path=…&mode=preview`），
  * 不再弹 modal：阅读就是编辑器的一个模式，切到编辑就能原位改。
+ *
+ * 列表分页：每页 50 个文件，滚动到底部自动加载下一页（不再一次塞 200 个）。
  */
+const FILE_PAGE = 50;
+
 export function MountedFilesSection() {
   const adapter = useAdapter();
   const navigate = useNavigate();
   const userId = useUserId() ?? '';
   const [folders, setFolders] = useState<MountedFolderInfo[]>([]);
-  const [files, setFiles] = useState<IndexedFile[]>([]);
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const bumpRefresh = useCallback(() => setRefreshKey((k) => k + 1), []);
   const [searchParams] = useSearchParams();
   const wikiTarget = searchParams.get('wiki');
   const openTarget = searchParams.get('open');
@@ -36,25 +42,43 @@ export function MountedFilesSection() {
 
   const isDesktop = isTauri;
 
-  const reload = useCallback(async () => {
+  const reloadFolders = useCallback(async () => {
     if (!isDesktop) return;
     try {
-      const [f, files] = await Promise.all([
-        adapter.mountedFiles.listFolders(userId),
-        adapter.mountedFiles.search(userId, filter.trim()),
-      ]);
+      const f = await adapter.mountedFiles.listFolders(userId);
       setFolders(f);
-      setFiles(files);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [adapter, userId, filter, isDesktop]);
+  }, [adapter, userId, isDesktop]);
 
   useEffect(() => {
-    const t = window.setTimeout(() => void reload(), 200);
-    return () => window.clearTimeout(t);
-  }, [reload]);
+    void reloadFolders();
+  }, [reloadFolders, refreshKey]);
+
+  const fileList = useInfiniteList<IndexedFile>({
+    fetcher: async (cursor) => {
+      if (!isDesktop || !userId) return { items: [], cursor: null, has_more: false };
+      const offset = cursor ? Number(cursor) : 0;
+      const raw = await adapter.mountedFiles.search(userId, filter.trim(), FILE_PAGE, offset);
+      // useInfiniteList dedupes on `id`; files are keyed by their path.
+      const items = raw.map((f) => ({ ...f, id: f.path }));
+      const more = items.length >= FILE_PAGE;
+      return {
+        items,
+        cursor: more ? String(offset + FILE_PAGE) : null,
+        has_more: more,
+      };
+    },
+    resetTrigger: `${userId}|${filter.trim()}|${refreshKey}`,
+  });
+
+  const sentinelRef = useScrollSentinel(fileList.fetchMore, {
+    enabled: isDesktop && folders.length > 0,
+    isLoading: fileList.isLoading,
+    hasMore: fileList.hasMore,
+  });
 
   const pickAndMount = async () => {
     setBusy(true);
@@ -66,7 +90,7 @@ export function MountedFilesSection() {
       const picked = await open({ directory: true, multiple: false });
       if (typeof picked !== 'string') return;
       await adapter.mountedFiles.mount(userId, picked);
-      await reload();
+      bumpRefresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -79,7 +103,7 @@ export function MountedFilesSection() {
     try {
       await adapter.mountedFiles.rescan(userId);
       lastScanRef.current = Date.now();
-      await reload();
+      bumpRefresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -91,7 +115,7 @@ export function MountedFilesSection() {
     setBusy(true);
     try {
       await adapter.mountedFiles.unmount(userId, path);
-      await reload();
+      bumpRefresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -99,7 +123,7 @@ export function MountedFilesSection() {
     }
   };
 
-  /** 点文件标题 → 全页阅读（不是弹窗）。 */
+  /** 点文件标题 → md 编辑器的预览模式（不是弹窗）。 */
   const openFile = (f: IndexedFile) => {
     navigate(mdEditorUrl(f.path, { preview: true }));
   };
@@ -112,15 +136,15 @@ export function MountedFilesSection() {
   // 外部改动自动进索引：回到页面（focus）时最多每 60 秒重扫一次。
   // Rust 侧只在 mtime 变化时才重读正文，这里只走目录 + stat；但一个几千篇的
   // 库每次 focus 都扫一遍仍然卡，所以加了节流。
-  const reloadRef = useRef(reload);
-  reloadRef.current = reload;
+  const refreshRef = useRef(bumpRefresh);
+  refreshRef.current = bumpRefresh;
   const silentRescan = useCallback(async () => {
     if (!isDesktop) return;
     if (Date.now() - lastScanRef.current < 60_000) return;
     lastScanRef.current = Date.now();
     try {
       await adapter.mountedFiles.rescan(userId);
-      await reloadRef.current();
+      refreshRef.current();
     } catch {
       // 静默失败：手动「重新扫描」仍然可用
     }
@@ -133,7 +157,7 @@ export function MountedFilesSection() {
     return () => window.removeEventListener('focus', onFocus);
   }, [isDesktop, silentRescan]);
 
-  // 笔记里的 [[file:标题]] / [[路径/带斜杠]] 点进来时，解析后直接打开文件页。
+  // 笔记里的 [[file:标题]] / [[路径/带斜杠]] 点进来时，解析后直接打开编辑器预览。
   // `?open=<绝对路径>`（旧链接 / 全局图谱）直接跳。
   useEffect(() => {
     if (!isDesktop) return;
@@ -165,6 +189,7 @@ export function MountedFilesSection() {
   if (!isDesktop) return null;
 
   const total = folders.reduce((n, f) => n + f.file_count, 0);
+  const files = fileList.items;
 
   return (
     <div className="card" style={{ marginBottom: 16, padding: 16 }}>
@@ -229,7 +254,7 @@ export function MountedFilesSection() {
             }}
           />
           <div style={{ maxHeight: 320, overflowY: 'auto' }}>
-            {files.length === 0 && (
+            {files.length === 0 && !fileList.isLoading && (
               <div style={{ fontSize: 13, color: 'var(--text-muted, #6b7280)', padding: '8px 0' }}>
                 {total > 0 ? '无匹配文件' : '挂载后这里显示索引到的 .md 文件'}
               </div>
@@ -268,6 +293,18 @@ export function MountedFilesSection() {
                 </div>
               );
             })}
+            {fileList.hasMore && files.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => void fileList.fetchMore()}
+                disabled={fileList.isLoading}
+                style={{ display: 'block', margin: '8px auto', fontSize: 12 }}
+              >
+                {fileList.isLoading ? '加载中…' : '加载更多'}
+              </button>
+            )}
+            <div ref={sentinelRef} style={{ height: 1 }} />
           </div>
         </>
       )}
